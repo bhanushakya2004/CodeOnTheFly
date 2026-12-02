@@ -1,0 +1,33 @@
+# Local learning materials, design notes, and architecture diagrams
+docs/
+.archify/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+.dev.vars
+
+# Dependencies & build artifacts
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Cloudflare / Wrangler local state
+.wrangler/
+
+# Local SQLite databases & generated datasets
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Logs & OS metadata
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

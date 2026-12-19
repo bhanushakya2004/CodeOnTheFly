@@ -1,0 +1,27 @@
+{
+  "name": "@codeonthefly/codemode-worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cloudflare Dynamic Worker sandbox executing LLM-generated JavaScript in isolated V8 isolates via @cloudflare/codemode.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/start-workerd.mjs",
+    "start": "node scripts/start-workerd.mjs",
+    "dev:wrangler": "wrangler dev --port 8787 --ip 127.0.0.1",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@cloudflare/codemode": "^0.5.10",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "agents": "^0.37.1",
+    "esbuild": "^0.28.0",
+    "miniflare": "^5.20261216.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "wrangler": "^4.176.0"
+  }
+}

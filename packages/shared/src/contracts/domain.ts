@@ -27,11 +27,33 @@ export type ConversationStatus = z.infer<typeof ConversationStatusSchema>;
 export const MessageRoleSchema = z.enum(["user", "assistant", "system_note"]);
 export type MessageRole = z.infer<typeof MessageRoleSchema>;
 
-export const ModelProviderSchema = z.enum(["bedrock-converse"]);
+export const ModelProviderSchema = z.enum(["litellm", "openai-compatible"]);
 export type ModelProvider = z.infer<typeof ModelProviderSchema>;
 
 export const ModelEffortSchema = z.enum(["low", "medium", "high"]);
 export type ModelEffort = z.infer<typeof ModelEffortSchema>;
+
+export const CodeValidationStatusSchema = z.enum([
+  "pending",
+  "passed",
+  "rejected",
+]);
+export type CodeValidationStatus = z.infer<typeof CodeValidationStatusSchema>;
+
+export const ExecutionStatusSchema = z.enum([
+  "completed",
+  "error",
+  "timeout",
+  "limit_exceeded",
+]);
+export type ExecutionStatus = z.infer<typeof ExecutionStatusSchema>;
+
+export const CodeValidationFindingSchema = z.object({
+  ruleId: z.string().min(1),
+  severity: z.enum(["error", "warn"]),
+  message: z.string().min(1),
+});
+export type CodeValidationFinding = z.infer<typeof CodeValidationFindingSchema>;
 
 export const TokenUsageSchema = z.object({
   inputTokens: z.number().int().nonnegative(),
@@ -50,7 +72,7 @@ export const TruncationReasonSchema = z.enum([
 ]);
 export type TruncationReason = z.infer<typeof TruncationReasonSchema>;
 
-/** Uniform MCP Gateway result envelope contract shared across host and future connectors. */
+/** Uniform MCP Gateway result envelope contract shared across host, worker, and tools. */
 export const EnvelopeErrorSchema = z.object({
   class: z.string().min(1),
   message: z.string(),

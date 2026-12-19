@@ -1,4 +1,11 @@
-import type { RunStatus, TokenUsage, Variant } from "../contracts/domain.js";
+import type {
+  CodeValidationFinding,
+  CodeValidationStatus,
+  ExecutionStatus,
+  RunStatus,
+  TokenUsage,
+  Variant,
+} from "../contracts/domain.js";
 import type { ClassifiedError } from "../contracts/errors.js";
 
 export type HarnessEvent =
@@ -36,6 +43,41 @@ export type HarnessEvent =
       readonly modelId: string;
       readonly usage: TokenUsage;
       readonly stopReason: string | undefined;
+    }
+  | {
+      readonly type: "code.generated";
+      readonly runId: string;
+      readonly artifactId: string;
+      readonly sha256: string;
+      readonly code: string;
+      readonly sizeBytes: number;
+      readonly toolsReferenced: readonly string[];
+    }
+  | {
+      readonly type: "code.validated";
+      readonly runId: string;
+      readonly artifactId: string;
+      readonly status: CodeValidationStatus;
+      readonly findings: readonly CodeValidationFinding[];
+    }
+  | {
+      readonly type: "sandbox.started";
+      readonly runId: string;
+      readonly executionId: string;
+      readonly artifactId: string;
+    }
+  | {
+      readonly type: "sandbox.completed";
+      readonly runId: string;
+      readonly executionId: string;
+      readonly artifactId: string;
+      readonly status: ExecutionStatus;
+      readonly durationMs: number;
+      readonly resultBytes: number;
+      readonly truncated: boolean;
+      readonly logs: string;
+      readonly resultPreview: string;
+      readonly errorMessage?: string;
     }
   | {
       readonly type: "error.classified";

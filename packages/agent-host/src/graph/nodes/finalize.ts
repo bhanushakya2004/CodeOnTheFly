@@ -23,10 +23,15 @@ export function createFinalizeNode(deps: GraphDependencies) {
       const terminalStatus =
         outcome.status === "running" ? "failed" : outcome.status;
 
+      const executions = deps.repos.executions.listByRun(req.runId);
+      const totalSubcalls = executions.reduce((sum, e) => sum + e.subcalls, 0);
+
       deps.repos.runs.complete({
         runId: req.runId,
         status: terminalStatus,
         modelCalls: state.attempts.modelCalls,
+        toolCalls: totalSubcalls,
+        codeExecutions: state.attempts.codeExecutions,
         usage: state.usage,
         errorClass: outcome.errorClass,
       });

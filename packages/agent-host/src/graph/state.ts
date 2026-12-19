@@ -7,7 +7,9 @@ import {
 import { z } from "zod";
 import {
   type ClassifiedError,
+  CodeValidationFindingSchema,
   ErrorClassSchema,
+  ExecutionStatusSchema,
   RunStatusSchema,
   TokenUsageSchema,
   VariantSchema,
@@ -29,9 +31,38 @@ export type RunRequestState = z.infer<typeof RunRequestSchema>;
 
 export const AttemptsStateSchema = z.object({
   modelCalls: z.number().int().nonnegative(),
+  codeExecutions: z.number().int().nonnegative(),
+  corrections: z.number().int().nonnegative(),
   transientRetries: z.number().int().nonnegative(),
 });
 export type AttemptsState = z.infer<typeof AttemptsStateSchema>;
+
+export const CapabilitiesStateSchema = z.object({
+  codeToolDescription: z.string().nullable(),
+  upstreamTools: z.array(z.string()),
+  declarationHash: z.string().nullable(),
+});
+export type CapabilitiesState = z.infer<typeof CapabilitiesStateSchema>;
+
+export const PendingCodeStateSchema = z.object({
+  artifactId: z.string().min(1),
+  toolCallId: z.string().min(1),
+  rawCode: z.string(),
+  normalizedCode: z.string(),
+  sha256: z.string(),
+  passed: z.boolean(),
+  findings: z.array(CodeValidationFindingSchema),
+});
+export type PendingCodeState = z.infer<typeof PendingCodeStateSchema>;
+
+export const LastExecutionStateSchema = z.object({
+  executionId: z.string().min(1),
+  artifactId: z.string().min(1),
+  status: ExecutionStatusSchema,
+  outputText: z.string(),
+  errorMessage: z.string().optional(),
+});
+export type LastExecutionState = z.infer<typeof LastExecutionStateSchema>;
 
 export const ClassifiedErrorStateSchema = z.object({
   errorClass: ErrorClassSchema,
@@ -55,15 +86,20 @@ export interface TransientTelemetry {
 }
 
 /**
- * Explicit LangGraph StateSchema for the Agent Host.
+ * Explicit LangGraph StateSchema for the CodeOnTheFly Agent Host.
  * `telemetry` uses UntrackedValue so transient runtime timing handles are never checkpointed.
  */
 export const HarnessStateSchema = new StateSchema({
   messages: MessagesValue,
   request: RunRequestSchema.nullable().default(null),
   contextSummary: z.string().default(""),
+  capabilities: CapabilitiesStateSchema.nullable().default(null),
+  pendingCode: PendingCodeStateSchema.nullable().default(null),
+  lastExecution: LastExecutionStateSchema.nullable().default(null),
   attempts: AttemptsStateSchema.default(() => ({
     modelCalls: 0,
+    codeExecutions: 0,
+    corrections: 0,
     transientRetries: 0,
   })),
   usage: new ReducedValue(

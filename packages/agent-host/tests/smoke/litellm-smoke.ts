@@ -8,15 +8,15 @@ import { createAgentHarness } from "../../src/graph/harness.js";
 
 async function main(): Promise<void> {
   loadDotEnvIfPresent();
-  if (process.env.RUN_LIVE_BEDROCK_TESTS !== "true") {
+  if (process.env.RUN_LIVE_LITELLM_TESTS !== "true") {
     console.error(
-      "Set RUN_LIVE_BEDROCK_TESTS=true with valid AWS Bedrock credentials to run the live smoke test.",
+      "Set RUN_LIVE_LITELLM_TESTS=true with a running LiteLLM gateway and provider keys to run the live smoke test.",
     );
     process.exitCode = 1;
     return;
   }
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cotf-bedrock-smoke-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cotf-litellm-smoke-"));
   const config = loadConfig({
     ...process.env,
     HARNESS_DATA_DIR: dir,
@@ -25,7 +25,7 @@ async function main(): Promise<void> {
   const harness = createAgentHarness({ config });
   try {
     const res = await harness.run({
-      prompt: "Reply with exactly: BEDROCK_OK",
+      prompt: "Reply with exactly: LITELLM_OK",
     });
 
     assert.equal(res.ok, true, `Expected run to succeed, got ${res.answer}`);

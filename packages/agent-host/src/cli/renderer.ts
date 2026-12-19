@@ -24,16 +24,44 @@ export function createEventRenderer(
       return;
     }
 
-    if (options.verbose) {
-      if (event.type === "node.started") {
-        streams.stderr(`[step ${event.step}] -> ${event.node}\n`);
-      } else if (event.type === "node.completed") {
-        streams.stderr(`[step ${event.step}] <- ${event.node} (${event.durationMs}ms)\n`);
-      } else if (event.type === "error.classified") {
-        streams.stderr(
-          `[error:${event.classified.errorClass}] ${event.classified.message}\n`,
-        );
+    if (!options.verbose) {
+      return;
+    }
+
+    if (event.type === "node.started") {
+      streams.stderr(`[step ${event.step}] -> ${event.node}\n`);
+    } else if (event.type === "node.completed") {
+      streams.stderr(`[step ${event.step}] <- ${event.node} (${event.durationMs}ms)\n`);
+    } else if (event.type === "code.generated") {
+      streams.stderr(
+        `\n--- Generated JS (${event.artifactId}, ${event.sizeBytes} bytes, tools=[${event.toolsReferenced.join(", ")}]) ---\n${event.code}\n---\n`,
+      );
+    } else if (event.type === "code.validated") {
+      streams.stderr(
+        `[validate] artifact=${event.artifactId} status=${event.status}${
+          event.findings.length > 0
+            ? ` findings=${event.findings.map((f) => f.ruleId).join(",")}`
+            : ""
+        }\n`,
+      );
+    } else if (event.type === "sandbox.started") {
+      streams.stderr(
+        `[sandbox] launching Cloudflare Dynamic Worker (exec=${event.executionId})\n`,
+      );
+    } else if (event.type === "sandbox.completed") {
+      streams.stderr(
+        `[sandbox] status=${event.status} duration=${event.durationMs}ms bytes=${event.resultBytes} truncated=${event.truncated}\n`,
+      );
+      if (event.logs) {
+        streams.stderr(`[sandbox:logs]\n${event.logs}\n`);
       }
+      if (event.errorMessage) {
+        streams.stderr(`[sandbox:error] ${event.errorMessage}\n`);
+      }
+    } else if (event.type === "error.classified") {
+      streams.stderr(
+        `[error:${event.classified.errorClass}] ${event.classified.message}\n`,
+      );
     }
   };
 }
@@ -60,6 +88,7 @@ export function renderRunResult(
       `run_id=${result.runId}`,
       `trace_id=${result.traceId}`,
       `model=${result.modelId}`,
+      `executions=${result.executions.length}`,
       `tokens=in:${result.usage.inputTokens}/out:${result.usage.outputTokens}/cache_read:${result.usage.cacheReadTokens}`,
     ].join(" | ") + "\n",
   );
@@ -84,7 +113,9 @@ export function renderHistory(
   streams.stdout(
     `Conversation: ${history.conversation.id} ("${history.conversation.title}")\n`,
   );
-  streams.stdout(`Runs: ${history.runs.length} | Checkpoints: ${history.checkpoints.length}\n\n`);
+  streams.stdout(
+    `Runs: ${history.runs.length} | Artifacts: ${history.artifacts.length} | Executions: ${history.executions.length} | Checkpoints: ${history.checkpoints.length}\n\n`,
+  );
 
   for (const msg of history.messages) {
     streams.stdout(`[${msg.createdAt}] ${msg.role.toUpperCase()}: ${msg.content}\n`);

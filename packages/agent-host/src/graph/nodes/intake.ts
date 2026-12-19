@@ -111,7 +111,15 @@ export function createIntakeNode(deps: GraphDependencies) {
       });
 
       return {
-        attempts: { modelCalls: 0, transientRetries: 0 },
+        capabilities: null,
+        pendingCode: null,
+        lastExecution: null,
+        attempts: {
+          modelCalls: 0,
+          codeExecutions: 0,
+          corrections: 0,
+          transientRetries: 0,
+        },
         usage: new Overwrite({ ...ZERO_TOKEN_USAGE }),
         errors: new Overwrite([]),
         final: null,

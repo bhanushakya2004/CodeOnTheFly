@@ -1,0 +1,27 @@
+{
+  "name": "@codeonthefly/capability-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Minimal MCP Streamable HTTP Capability Gateway with ordered auth/grant/validation middleware and pluggable sample capabilities.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "start": "node dist/index.js",
+    "dev": "tsx src/index.ts",
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\""
+  },
+  "dependencies": {
+    "@codeonthefly/shared": "*",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "zod": "^4.6.7"
+  }
+}

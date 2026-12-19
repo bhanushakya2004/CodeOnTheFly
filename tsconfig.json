@@ -2,6 +2,7 @@
   "files": [],
   "references": [
     { "path": "./packages/shared" },
+    { "path": "./packages/capability-gateway" },
     { "path": "./packages/agent-host" }
   ]
 }

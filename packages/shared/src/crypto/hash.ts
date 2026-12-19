@@ -1,4 +1,5 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
 
 /** Returns lowercase hexadecimal SHA-256 digest of a UTF-8 string or Buffer. */
 export function sha256Hex(input: string | Buffer): string {
@@ -63,4 +64,54 @@ export function computeAuditEventHash(
     ...payload,
   });
   return sha256Hex(canonical);
+}
+
+const RunGrantPayloadSchema = z.object({
+  runId: z.string().min(1),
+  variant: z.string().min(1),
+  allowedTools: z.array(z.string().min(1)),
+  exp: z.number().int().positive(),
+});
+export type RunGrantPayload = z.infer<typeof RunGrantPayloadSchema>;
+
+/** Signs a short-lived per-run capability grant token with HMAC-SHA256. */
+export function signRunGrantToken(secret: string, payload: RunGrantPayload): string {
+  const body = Buffer.from(canonicalJson(payload), "utf8").toString("base64url");
+  const sig = createHmac("sha256", secret).update(body).digest("base64url");
+  return `${body}.${sig}`;
+}
+
+/** Verifies an HMAC-SHA256 per-run grant token and enforces expiry. */
+export function verifyRunGrantToken(
+  secret: string,
+  token: string,
+  nowMs: number = Date.now(),
+): { readonly ok: true; readonly payload: RunGrantPayload } | { readonly ok: false; readonly reason: string } {
+  const parts = token.split(".");
+  if (parts.length !== 2) {
+    return { ok: false, reason: "Malformed grant token" };
+  }
+  const [body, sig] = parts as [string, string];
+  if (!body || !sig) {
+    return { ok: false, reason: "Empty grant token segment" };
+  }
+
+  const expectedSig = createHmac("sha256", secret).update(body).digest("base64url");
+  if (!constantTimeTokenEqual(sig, expectedSig)) {
+    return { ok: false, reason: "Invalid grant signature" };
+  }
+
+  try {
+    const raw = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as unknown;
+    const parsed = RunGrantPayloadSchema.safeParse(raw);
+    if (!parsed.success) {
+      return { ok: false, reason: "Invalid grant payload schema" };
+    }
+    if (nowMs > parsed.data.exp) {
+      return { ok: false, reason: "Grant token expired" };
+    }
+    return { ok: true, payload: parsed.data };
+  } catch {
+    return { ok: false, reason: "Unparseable grant payload" };
+  }
 }

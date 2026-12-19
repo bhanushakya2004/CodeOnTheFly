@@ -1,0 +1,43 @@
+# ==============================================================================
+# CodeOnTheFly — LiteLLM Central Model Gateway Configuration
+# Provides unified OpenAI-compatible routing, token/spend tracking, retries,
+# parameter normalization (drop_params), and MCP/tool hooks across providers.
+# ==============================================================================
+
+model_list:
+  # Default alias used by CodeOnTheFly (route to AWS Bedrock, OpenAI, Anthropic, etc.)
+  - model_name: codeonthefly-default
+    litellm_params:
+      model: bedrock/anthropic.claude-sonnet-4-5-20250929-v1:0
+      aws_region_name: os.environ/AWS_REGION
+
+  # Alternate alias for OpenAI models
+  - model_name: openai-gpt4o
+    litellm_params:
+      model: openai/gpt-4o
+      api_key: os.environ/OPENAI_API_KEY
+
+  # Alternate alias for direct Anthropic API
+  - model_name: anthropic-sonnet
+    litellm_params:
+      model: anthropic/claude-sonnet-4-5-20250929
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+  # Optional local Ollama alias (requires Ollama running on host)
+  - model_name: local-qwen
+    litellm_params:
+      model: ollama/qwen2.5-coder:14b
+      api_base: http://host.docker.internal:11434
+
+litellm_settings:
+  drop_params: true
+  num_retries: 2
+  request_timeout: 60
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  # Optional: register central MCP servers inside LiteLLM as well
+  # mcp_servers:
+  #   capability_gateway:
+  #     url: http://capability-gateway:7100/mcp
+  #     transport: http

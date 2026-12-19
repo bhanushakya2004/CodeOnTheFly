@@ -8,20 +8,29 @@ RUN apt-get update \
 
 WORKDIR /app
 
-# Install dependencies first for better layer caching
 COPY package.json package-lock.json tsconfig.base.json tsconfig.json ./
 COPY packages/shared/package.json packages/shared/tsconfig.json ./packages/shared/
+COPY packages/capability-gateway/package.json packages/capability-gateway/tsconfig.json ./packages/capability-gateway/
 COPY packages/agent-host/package.json packages/agent-host/tsconfig.json ./packages/agent-host/
+COPY packages/codemode-worker/package.json packages/codemode-worker/tsconfig.json ./packages/codemode-worker/
+COPY packages/web-ui/package.json ./packages/web-ui/
 
 RUN npm ci
 
-# Copy TypeScript sources and compile workspaces
 COPY packages/shared/src ./packages/shared/src
+COPY packages/capability-gateway/src ./packages/capability-gateway/src
 COPY packages/agent-host/src ./packages/agent-host/src
+COPY packages/codemode-worker/src ./packages/codemode-worker/src
+COPY packages/codemode-worker/scripts ./packages/codemode-worker/scripts
+COPY packages/codemode-worker/wrangler.jsonc ./packages/codemode-worker/wrangler.jsonc
 
-RUN npm run build && npm prune --omit=dev
+RUN npx tsc -b && npm prune --omit=dev
 
 FROM node:24-slim AS runtime
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
 
 ENV NODE_ENV=production \
     HARNESS_DATA_DIR=/app/data \
@@ -36,8 +45,11 @@ COPY --from=builder --chown=node:node /app/package.json ./package.json
 COPY --from=builder --chown=node:node /app/node_modules ./node_modules
 COPY --from=builder --chown=node:node /app/packages/shared/package.json ./packages/shared/package.json
 COPY --from=builder --chown=node:node /app/packages/shared/dist ./packages/shared/dist
+COPY --from=builder --chown=node:node /app/packages/capability-gateway/package.json ./packages/capability-gateway/package.json
+COPY --from=builder --chown=node:node /app/packages/capability-gateway/dist ./packages/capability-gateway/dist
 COPY --from=builder --chown=node:node /app/packages/agent-host/package.json ./packages/agent-host/package.json
 COPY --from=builder --chown=node:node /app/packages/agent-host/dist ./packages/agent-host/dist
+COPY --from=builder --chown=node:node /app/packages/codemode-worker ./packages/codemode-worker
 
 USER node
 

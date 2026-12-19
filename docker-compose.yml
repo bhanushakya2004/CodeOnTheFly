@@ -1,31 +1,141 @@
 services:
-  agent-host:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: codeonthefly/agent-host:latest
+  litellm:
+    image: ghcr.io/berriai/litellm:main-latest
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
     env_file:
       - path: .env
         required: false
     environment:
-      HARNESS_ENV: ${HARNESS_ENV:-production}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-litellm-local-dev}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - ./litellm_config.yaml:/app/config.yaml:ro
+    ports:
+      - "127.0.0.1:4000:4000"
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+
+  capability-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: codeonthefly/runtime:latest
+    entrypoint: []
+    command: ["node", "packages/capability-gateway/dist/server.js"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HARNESS_ENV: ${HARNESS_ENV:-development}
+      HARNESS_LOG_LEVEL: ${HARNESS_LOG_LEVEL:-info}
+      GATEWAY_BIND_HOST: 0.0.0.0
+      GATEWAY_PORT: 7100
+      GATEWAY_HOST_TOKEN: ${GATEWAY_HOST_TOKEN:-dev-host-gateway-token}
+      GATEWAY_WORKER_TOKEN: ${GATEWAY_WORKER_TOKEN:-dev-worker-gateway-token}
+      GATEWAY_GRANT_SECRET: ${GATEWAY_GRANT_SECRET:-dev-grant-signing-secret}
+      API_CORS_ORIGINS: ${API_CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+    ports:
+      - "127.0.0.1:7100:7100"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:7100/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  codemode-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: codeonthefly/runtime:latest
+    depends_on:
+      capability-gateway:
+        condition: service_healthy
+    entrypoint: []
+    command: ["node", "packages/codemode-worker/scripts/start-workerd.mjs"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HARNESS_ENV: ${HARNESS_ENV:-development}
+      CODEMODE_BIND_HOST: 0.0.0.0
+      CODEMODE_PORT: 8787
+      GATEWAY_URL: http://capability-gateway:7100/mcp
+      GATEWAY_WORKER_TOKEN: ${GATEWAY_WORKER_TOKEN:-dev-worker-gateway-token}
+      CODEMODE_WORKER_TOKEN: ${CODEMODE_WORKER_TOKEN:-dev-host-worker-token}
+    ports:
+      - "127.0.0.1:8787:8787"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  agent-host-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: codeonthefly/runtime:latest
+    depends_on:
+      capability-gateway:
+        condition: service_healthy
+      codemode-worker:
+        condition: service_healthy
+    entrypoint: []
+    command: ["node", "packages/agent-host/dist/server/http-server.js"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HARNESS_ENV: ${HARNESS_ENV:-development}
       HARNESS_LOG_LEVEL: ${HARNESS_LOG_LEVEL:-info}
       HARNESS_USER_ID: ${HARNESS_USER_ID:-local-operator}
       HARNESS_DATA_DIR: /app/data
       HARNESS_DB_PATH: /app/data/harness.db
       CHECKPOINTS_DB_PATH: /app/data/checkpoints.db
-      MODEL_PROVIDER: ${MODEL_PROVIDER:-bedrock-converse}
-      MODEL_ID: ${MODEL_ID:-anthropic.claude-sonnet-5-5}
+      API_BIND_HOST: 0.0.0.0
+      API_PORT: 3001
+      API_CORS_ORIGINS: ${API_CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      MODEL_PROVIDER: ${MODEL_PROVIDER:-litellm}
+      LITELLM_BASE_URL: ${DOCKER_LITELLM_BASE_URL:-http://litellm:4000/v1}
+      LITELLM_API_KEY: ${LITELLM_API_KEY:-sk-litellm-local-dev}
+      LITELLM_MODEL: ${LITELLM_MODEL:-codeonthefly-default}
       MODEL_EFFORT: ${MODEL_EFFORT:-medium}
       MODEL_MAX_TOKENS: ${MODEL_MAX_TOKENS:-16000}
       ALLOW_FABLE_MODELS: ${ALLOW_FABLE_MODELS:-true}
-      AWS_REGION: ${AWS_REGION:-us-east-1}
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
-      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
-      AWS_BEARER_TOKEN_BEDROCK: ${AWS_BEARER_TOKEN_BEDROCK:-}
+      GATEWAY_URL: http://capability-gateway:7100/mcp
+      GATEWAY_HOST_TOKEN: ${GATEWAY_HOST_TOKEN:-dev-host-gateway-token}
+      GATEWAY_WORKER_TOKEN: ${GATEWAY_WORKER_TOKEN:-dev-worker-gateway-token}
+      GATEWAY_GRANT_SECRET: ${GATEWAY_GRANT_SECRET:-dev-grant-signing-secret}
+      CODEMODE_WORKER_URL: http://codemode-worker:8787/mcp
+      CODEMODE_WORKER_TOKEN: ${CODEMODE_WORKER_TOKEN:-dev-host-worker-token}
     volumes:
       - ./data:/app/data
+    ports:
+      - "127.0.0.1:3001:3001"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     cap_drop:
       - ALL
     security_opt:
@@ -34,3 +144,52 @@ services:
       resources:
         limits:
           memory: 512M
+
+  web-ui:
+    build:
+      context: .
+      dockerfile: packages/web-ui/Dockerfile
+    image: codeonthefly/web-ui:latest
+    depends_on:
+      agent-host-api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5173:80"
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+
+  agent-host-cli:
+    profiles: ["cli"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: codeonthefly/runtime:latest
+    depends_on:
+      capability-gateway:
+        condition: service_healthy
+      codemode-worker:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HARNESS_ENV: ${HARNESS_ENV:-development}
+      HARNESS_LOG_LEVEL: ${HARNESS_LOG_LEVEL:-info}
+      HARNESS_DATA_DIR: /app/data
+      HARNESS_DB_PATH: /app/data/harness.db
+      CHECKPOINTS_DB_PATH: /app/data/checkpoints.db
+      LITELLM_BASE_URL: ${DOCKER_LITELLM_BASE_URL:-http://litellm:4000/v1}
+      LITELLM_API_KEY: ${LITELLM_API_KEY:-sk-litellm-local-dev}
+      LITELLM_MODEL: ${LITELLM_MODEL:-codeonthefly-default}
+      GATEWAY_URL: http://capability-gateway:7100/mcp
+      GATEWAY_GRANT_SECRET: ${GATEWAY_GRANT_SECRET:-dev-grant-signing-secret}
+      CODEMODE_WORKER_URL: http://codemode-worker:8787/mcp
+      CODEMODE_WORKER_TOKEN: ${CODEMODE_WORKER_TOKEN:-dev-host-worker-token}
+    volumes:
+      - ./data:/app/data
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

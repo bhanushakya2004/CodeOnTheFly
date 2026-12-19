@@ -1,9 +1,21 @@
-import { BaseChatModel, type BaseChatModelCallOptions } from "@langchain/core/language_models/chat_models";
+import {
+  BaseChatModel,
+  type BaseChatModelCallOptions,
+  type BindToolsInput,
+} from "@langchain/core/language_models/chat_models";
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import type { ChatResult } from "@langchain/core/outputs";
+import type { Runnable } from "@langchain/core/runnables";
+
+export interface FakeToolCall {
+  readonly id: string;
+  readonly name: string;
+  readonly args: Record<string, unknown>;
+}
 
 export interface FakeModelTurn {
   readonly content?: string | Array<Record<string, unknown>>;
+  readonly toolCalls?: readonly FakeToolCall[];
   readonly stopReason?: string;
   readonly inputTokens?: number;
   readonly outputTokens?: number;
@@ -18,10 +30,12 @@ export type FakeTurnHandler = (
 ) => FakeModelTurn;
 
 /**
- * Deterministic BaseChatModel double for offline unit, contract, and restart tests.
+ * Deterministic BaseChatModel double supporting tool binding, tool calls,
+ * reasoning blocks, usage metadata, and injected failures.
  */
 export class FakeChatModel extends BaseChatModel<BaseChatModelCallOptions> {
   readonly recordedCalls: BaseMessage[][] = [];
+  readonly recordedBoundTools: BindToolsInput[][] = [];
   private readonly turns: Array<FakeModelTurn | FakeTurnHandler>;
   private callIndex = 0;
 
@@ -31,7 +45,15 @@ export class FakeChatModel extends BaseChatModel<BaseChatModelCallOptions> {
   }
 
   _llmType(): string {
-    return "fake-bedrock-chat-model";
+    return "fake-litellm-chat-model";
+  }
+
+  override bindTools(
+    tools: BindToolsInput[],
+    _kwargs?: Partial<BaseChatModelCallOptions>,
+  ): Runnable<BaseMessage[], AIMessage, BaseChatModelCallOptions> {
+    this.recordedBoundTools.push(tools);
+    return this;
   }
 
   _generate(
@@ -41,7 +63,8 @@ export class FakeChatModel extends BaseChatModel<BaseChatModelCallOptions> {
     this.recordedCalls.push(messages);
     const currentIndex = this.callIndex++;
     const specOrFn = this.turns[currentIndex] ?? this.turns.at(-1) ?? {};
-    const turn = typeof specOrFn === "function" ? specOrFn(messages, currentIndex) : specOrFn;
+    const turn =
+      typeof specOrFn === "function" ? specOrFn(messages, currentIndex) : specOrFn;
 
     if (turn.error) {
       return Promise.reject(turn.error);
@@ -53,7 +76,17 @@ export class FakeChatModel extends BaseChatModel<BaseChatModelCallOptions> {
     const cacheWriteTokens = turn.cacheWriteTokens ?? 0;
 
     const message = new AIMessage({
-      content: turn.content ?? "Deterministic test response.",
+      content: turn.content ?? (turn.toolCalls?.length ? "" : "Deterministic test response."),
+      ...(turn.toolCalls && turn.toolCalls.length > 0
+        ? {
+            tool_calls: turn.toolCalls.map((tc) => ({
+              id: tc.id,
+              name: tc.name,
+              args: tc.args,
+              type: "tool_call" as const,
+            })),
+          }
+        : {}),
       usage_metadata: {
         input_tokens: inputTokens,
         output_tokens: outputTokens,
@@ -64,7 +97,7 @@ export class FakeChatModel extends BaseChatModel<BaseChatModelCallOptions> {
         },
       },
       response_metadata: {
-        stopReason: turn.stopReason ?? "end_turn",
+        finish_reason: turn.stopReason ?? "stop",
       },
     });
 

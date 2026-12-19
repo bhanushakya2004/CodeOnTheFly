@@ -4,6 +4,8 @@ import {
   computeAuditEventHash,
   constantTimeTokenEqual,
   sha256Hex,
+  signRunGrantToken,
+  verifyRunGrantToken,
 } from "../src/crypto/hash.js";
 
 describe("crypto & hash utilities", () => {
@@ -46,5 +48,32 @@ describe("crypto & hash utilities", () => {
     expect(h1).toMatch(/^[0-9a-f]{64}$/);
     expect(h2).not.toBe(h1);
     expect(h2).not.toBe(tampered);
+  });
+
+  it("signs and verifies HMAC-SHA256 per-run grant tokens and rejects tampering or expiry", () => {
+    const secret = "test-grant-secret";
+    const now = 1_700_000_000_000;
+    const token = signRunGrantToken(secret, {
+      runId: "01JDRUN",
+      variant: "C_codemode",
+      allowedTools: ["sample_logs_stats", "sample_logs_query"],
+      exp: now + 60_000,
+    });
+
+    const ok = verifyRunGrantToken(secret, token, now + 1000);
+    expect(ok.ok).toBe(true);
+    if (ok.ok) {
+      expect(ok.payload.runId).toBe("01JDRUN");
+      expect(ok.payload.allowedTools).toContain("sample_logs_stats");
+    }
+
+    const wrongSecret = verifyRunGrantToken("wrong-secret", token, now + 1000);
+    expect(wrongSecret.ok).toBe(false);
+
+    const expired = verifyRunGrantToken(secret, token, now + 61_000);
+    expect(expired.ok).toBe(false);
+    if (!expired.ok) {
+      expect(expired.reason).toContain("expired");
+    }
   });
 });

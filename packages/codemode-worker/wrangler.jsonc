@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "codeonthefly-codemode-worker",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "worker_loaders": [
+    {
+      "binding": "LOADER"
+    }
+  ],
+  "vars": {
+    "ENVIRONMENT": "development",
+    "GATEWAY_URL": "http://127.0.0.1:7100/mcp",
+    "GATEWAY_TOOLS_URL": "http://127.0.0.1:7100/tools"
+  }
+}

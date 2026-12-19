@@ -11,15 +11,23 @@ import {
   type TokenUsage,
   type Variant,
 } from "@codeonthefly/shared";
+import {
+  type CodeModeExecutorClient,
+  HttpCodeModeClient,
+} from "../mcp/codemode-client.js";
 import { classifyModelError } from "../model/error-classifier.js";
 import { createChatModel } from "../model/factory.js";
 import { ZERO_TOKEN_USAGE } from "../model/usage.js";
 import {
+  ArtifactsRepository,
   AuditRepository,
   type AuditVerificationResult,
   type CheckpointerHandle,
+  type CodeArtifactRecord,
   type ConversationRecord,
   ConversationsRepository,
+  type ExecutionRecord,
+  ExecutionsRepository,
   type HarnessDatabaseHandle,
   type MessageRecord,
   MessagesRepository,
@@ -35,6 +43,8 @@ export interface AgentHarnessOptions {
   readonly config: HarnessConfig;
   /** Optional custom model double for deterministic tests or alternate providers. */
   readonly customModel?: BaseChatModel;
+  /** Optional custom Code Mode Worker client (defaults to HttpCodeModeClient). */
+  readonly codeModeClient?: CodeModeExecutorClient;
   readonly logger?: StructuredLogger;
   readonly retryInitialIntervalMs?: number;
   readonly retryMaxAttempts?: number;
@@ -60,6 +70,8 @@ export interface HarnessRunResult {
   readonly fableWarning?: string;
   readonly answer: string;
   readonly usage: TokenUsage;
+  readonly artifacts: CodeArtifactRecord[];
+  readonly executions: ExecutionRecord[];
   readonly error?: ClassifiedError;
 }
 
@@ -75,16 +87,19 @@ export interface ConversationHistoryView {
   readonly conversation: ConversationRecord | null;
   readonly messages: MessageRecord[];
   readonly runs: RunRecord[];
+  readonly artifacts: CodeArtifactRecord[];
+  readonly executions: ExecutionRecord[];
   readonly checkpoints: CheckpointSummary[];
 }
 
 /**
- * Decoupled Agent Host engine managing SQLite databases, Bedrock/custom model factories,
- * and LangGraph execution with durable checkpoints.
+ * Decoupled Agent Host engine managing SQLite databases, LiteLLM model routing,
+ * Cloudflare Code Mode execution, and LangGraph orchestration.
  */
 export class AgentHarness {
   private readonly config: HarnessConfig;
   private readonly customModel: BaseChatModel | undefined;
+  private readonly codeModeClient: CodeModeExecutorClient;
   private readonly logger: StructuredLogger;
   private readonly harnessDb: HarnessDatabaseHandle;
   private readonly checkpointer: CheckpointerHandle;
@@ -97,6 +112,12 @@ export class AgentHarness {
   constructor(options: AgentHarnessOptions) {
     this.config = options.config;
     this.customModel = options.customModel;
+    this.codeModeClient =
+      options.codeModeClient ??
+      new HttpCodeModeClient(
+        options.config.mcp.codemodeWorkerUrl,
+        options.config.mcp.codemodeWorkerToken,
+      );
     this.retryInitialIntervalMs = options.retryInitialIntervalMs;
     this.retryMaxAttempts = options.retryMaxAttempts;
     this.logger =
@@ -115,6 +136,8 @@ export class AgentHarness {
       messages: new MessagesRepository(this.harnessDb.db),
       runs: new RunsRepository(this.harnessDb.db),
       audit: new AuditRepository(this.harnessDb.db),
+      artifacts: new ArtifactsRepository(this.harnessDb.db),
+      executions: new ExecutionsRepository(this.harnessDb.db),
     };
 
     const baseCreated = createChatModel({
@@ -130,6 +153,7 @@ export class AgentHarness {
         repos: this.repos,
         logger: this.logger,
         emitEvent: () => undefined,
+        codeModeClient: this.codeModeClient,
       },
       checkpointer: this.checkpointer.saver,
     });
@@ -139,21 +163,27 @@ export class AgentHarness {
   async run(input: RunTurnInput): Promise<HarnessRunResult> {
     this.assertOpen();
 
+    const conversationId = input.conversationId?.trim() || newId();
+    const threadId = deriveThreadId(conversationId);
+    const runId = newId();
+    const traceId = newTraceId();
+    const variant: Variant = input.variant ?? this.config.runtime.defaultVariant;
+    const now = new Date().toISOString();
+    const deadlineMs = Date.now() + this.config.runtime.maxWallTimeMs;
+
     const createdModel = createChatModel({
       modelConfig: this.config.model,
       ...(input.modelIdOverride !== undefined
         ? { modelIdOverride: input.modelIdOverride }
         : {}),
       ...(this.customModel !== undefined ? { customModel: this.customModel } : {}),
+      litellmMetadata: {
+        runId,
+        traceId,
+        conversationId,
+        tags: ["codeonthefly", variant],
+      },
     });
-
-    const conversationId = input.conversationId?.trim() || newId();
-    const threadId = deriveThreadId(conversationId);
-    const runId = newId();
-    const traceId = newTraceId();
-    const variant: Variant = input.variant ?? "A_traditional";
-    const now = new Date().toISOString();
-    const deadlineMs = Date.now() + this.config.runtime.maxWallTimeMs;
 
     const emitEvent: HarnessEventListener = (event) => {
       input.onEvent?.(event);
@@ -167,6 +197,7 @@ export class AgentHarness {
         repos: this.repos,
         logger: this.logger,
         emitEvent,
+        codeModeClient: this.codeModeClient,
       },
       checkpointer: this.checkpointer.saver,
       ...(this.retryInitialIntervalMs !== undefined
@@ -223,6 +254,8 @@ export class AgentHarness {
           : {}),
         answer: outcome.answer,
         usage: finalState.usage,
+        artifacts: this.repos.artifacts.listByRun(runId),
+        executions: this.repos.executions.listByRun(runId),
         ...(lastError !== undefined ? { error: lastError } : {}),
       };
     } catch (err) {
@@ -271,6 +304,8 @@ export class AgentHarness {
           : {}),
         answer: `Run failed (${classified.errorClass}): ${classified.message}`,
         usage: { ...ZERO_TOKEN_USAGE },
+        artifacts: this.repos.artifacts.listByRun(runId),
+        executions: this.repos.executions.listByRun(runId),
         error: classified,
       };
     }
@@ -288,12 +323,16 @@ export class AgentHarness {
     const conversation = this.repos.conversations.findById(conversationId);
     const messages = this.repos.messages.listByConversation(conversationId);
     const runs = this.repos.runs.listByConversation(conversationId);
+    const artifacts = runs.flatMap((r) => this.repos.artifacts.listByRun(r.id));
+    const executions = runs.flatMap((r) => this.repos.executions.listByRun(r.id));
     const checkpoints = await this.getCheckpointHistory(conversationId);
 
     return {
       conversation,
       messages,
       runs,
+      artifacts,
+      executions,
       checkpoints,
     };
   }

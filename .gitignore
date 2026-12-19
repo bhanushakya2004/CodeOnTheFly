@@ -19,7 +19,7 @@ coverage/
 .wrangler/
 
 # Local SQLite databases & generated datasets
-data/
+/data/
 *.db
 *.db-wal
 *.db-shm

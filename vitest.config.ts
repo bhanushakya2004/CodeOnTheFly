@@ -8,6 +8,10 @@ export default defineConfig({
         import.meta.dirname,
         "packages/shared/src/index.ts",
       ),
+      "@codeonthefly/capability-gateway": path.resolve(
+        import.meta.dirname,
+        "packages/capability-gateway/src/index.ts",
+      ),
       "@codeonthefly/agent-host": path.resolve(
         import.meta.dirname,
         "packages/agent-host/src/index.ts",
@@ -21,7 +25,11 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       reporter: ["text", "lcov", "json-summary"],
-      include: ["packages/*/src/**/*.ts"],
+      include: [
+        "packages/shared/src/**/*.ts",
+        "packages/capability-gateway/src/**/*.ts",
+        "packages/agent-host/src/**/*.ts",
+      ],
       exclude: [
         "packages/*/src/**/index.ts",
         "packages/*/src/**/types.ts",

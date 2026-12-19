@@ -19,14 +19,13 @@ function windowConversationMessages(messages: readonly BaseMessage[]): BaseMessa
 }
 
 /**
- * Agent node (Step 3):
- * Enforces model-call & wall-clock budgets, invokes the configured BaseChatModel,
- * records normalized token usage, and classifies provider errors or abnormal stop reasons.
- * Retryable transient errors are rethrown so LangGraph's RetryPolicy handles backoff.
+ * Agent node:
+ * Enforces model-call & wall-clock budgets, optionally binds the `codemode_code` tool,
+ * invokes the configured LiteLLM / BaseChatModel, and classifies errors or stop reasons.
  */
 export function createAgentNode(deps: GraphDependencies) {
   return async (state: HarnessGraphState): Promise<HarnessGraphUpdate> => {
-    return runWithNodeLifecycle(deps, state, "agent", 3, async () => {
+    return runWithNodeLifecycle(deps, state, "agent", 4, async () => {
       const req = requireRequest(state);
       const { config, model, modelMetadata, logger } = deps;
 
@@ -64,7 +63,8 @@ export function createAgentNode(deps: GraphDependencies) {
         };
       }
 
-      const systemPrompt = buildSystemPrompt(state.contextSummary);
+      const codeToolDesc = state.capabilities?.codeToolDescription ?? null;
+      const systemPrompt = buildSystemPrompt(state.contextSummary, codeToolDesc !== null);
       const promptMessages: BaseMessage[] = [
         new SystemMessage(systemPrompt),
         ...windowConversationMessages(state.messages),
@@ -76,20 +76,48 @@ export function createAgentNode(deps: GraphDependencies) {
           model: modelMetadata.modelId,
           effort: modelMetadata.effort,
           max_tokens: modelMetadata.maxTokens,
+          tools_count: codeToolDesc !== null ? 1 : 0,
           message_count: promptMessages.length,
         },
         {
           trace_id: req.traceId,
           conversation_id: req.conversationId,
           run_id: req.runId,
-          step: 3,
+          step: 4,
         },
       );
 
       const startedAt = performance.now();
       let response: AIMessage;
       try {
-        response = await model.invoke(promptMessages);
+        if (codeToolDesc !== null && typeof model.bindTools === "function") {
+          const runnable = model.bindTools(
+            [
+              {
+                type: "function",
+                function: {
+                  name: "codemode_code",
+                  description: codeToolDesc,
+                  parameters: {
+                    type: "object",
+                    properties: {
+                      code: {
+                        type: "string",
+                        description:
+                          "JavaScript async arrow function (`async () => { ... }`) calling codemode.* capabilities.",
+                      },
+                    },
+                    required: ["code"],
+                  },
+                },
+              },
+            ],
+            { tool_choice: "auto" },
+          );
+          response = await runnable.invoke(promptMessages);
+        } else {
+          response = await model.invoke(promptMessages);
+        }
       } catch (err) {
         const classified = classifyModelError(err);
         logger.warn(
@@ -103,7 +131,7 @@ export function createAgentNode(deps: GraphDependencies) {
             trace_id: req.traceId,
             conversation_id: req.conversationId,
             run_id: req.runId,
-            step: 3,
+            step: 4,
           },
         );
         deps.emitEvent({
@@ -112,15 +140,14 @@ export function createAgentNode(deps: GraphDependencies) {
           classified,
         });
 
-        // Rethrow retryable failures so LangGraph node RetryPolicy executes bounded backoff.
         if (classified.retryable) {
           throw err;
         }
 
         return {
           attempts: {
+            ...state.attempts,
             modelCalls: state.attempts.modelCalls + 1,
-            transientRetries: state.attempts.transientRetries,
           },
           errors: classified,
           final: {
@@ -144,13 +171,14 @@ export function createAgentNode(deps: GraphDependencies) {
           output_tokens: usage.outputTokens,
           cache_read_tokens: usage.cacheReadTokens,
           cache_write_tokens: usage.cacheWriteTokens,
-          stop_reason: stopReason ?? "end_turn",
+          stop_reason: stopReason ?? "stop",
+          tool_calls: (response.tool_calls ?? []).map((t) => t.name),
         },
         {
           trace_id: req.traceId,
           conversation_id: req.conversationId,
           run_id: req.runId,
-          step: 3,
+          step: 4,
         },
       );
 
@@ -175,7 +203,7 @@ export function createAgentNode(deps: GraphDependencies) {
             trace_id: req.traceId,
             conversation_id: req.conversationId,
             run_id: req.runId,
-            step: 3,
+            step: 4,
           },
         );
         deps.emitEvent({
@@ -187,8 +215,8 @@ export function createAgentNode(deps: GraphDependencies) {
         return {
           messages: [response],
           attempts: {
+            ...state.attempts,
             modelCalls: state.attempts.modelCalls + 1,
-            transientRetries: state.attempts.transientRetries,
           },
           usage,
           errors: stopError,
@@ -206,8 +234,8 @@ export function createAgentNode(deps: GraphDependencies) {
       return {
         messages: [response],
         attempts: {
+          ...state.attempts,
           modelCalls: state.attempts.modelCalls + 1,
-          transientRetries: state.attempts.transientRetries,
         },
         usage,
       };

@@ -97,6 +97,53 @@ export const HARNESS_MIGRATIONS: readonly Migration[] = [
       END;
     `,
   },
+  {
+    version: 2,
+    name: "codemode_artifacts_and_executions",
+    sql: `
+      CREATE TABLE IF NOT EXISTS code_artifacts (
+        id TEXT PRIMARY KEY,
+        sha256 TEXT NOT NULL,
+        run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        step INTEGER NOT NULL CHECK (step >= 0),
+        tool_call_id TEXT NOT NULL,
+        parent_artifact_id TEXT REFERENCES code_artifacts(id) ON DELETE SET NULL,
+        code TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
+        model_id TEXT NOT NULL,
+        validation_status TEXT NOT NULL CHECK (validation_status IN ('pending', 'passed', 'rejected')),
+        validation_findings TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_code_artifacts_run_step
+        ON code_artifacts (run_id, step ASC);
+
+      CREATE INDEX IF NOT EXISTS idx_code_artifacts_sha256
+        ON code_artifacts (sha256);
+
+      CREATE TABLE IF NOT EXISTS executions (
+        id TEXT PRIMARY KEY,
+        artifact_id TEXT NOT NULL REFERENCES code_artifacts(id) ON DELETE CASCADE,
+        run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        executor TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('completed', 'error', 'timeout', 'limit_exceeded')),
+        duration_ms INTEGER NOT NULL CHECK (duration_ms >= 0),
+        sandbox_duration_ms INTEGER,
+        result_bytes INTEGER NOT NULL CHECK (result_bytes >= 0),
+        result_truncated INTEGER NOT NULL DEFAULT 0 CHECK (result_truncated IN (0, 1)),
+        result_preview TEXT,
+        logs_bytes INTEGER NOT NULL DEFAULT 0 CHECK (logs_bytes >= 0),
+        error_class TEXT,
+        error_message TEXT,
+        subcalls INTEGER NOT NULL DEFAULT 0 CHECK (subcalls >= 0),
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_executions_run_created
+        ON executions (run_id, created_at ASC);
+    `,
+  },
 ];
 
 /** Applies pending schema migrations inside individual transactions. */

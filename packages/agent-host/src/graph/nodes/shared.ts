@@ -5,10 +5,13 @@ import {
   type StructuredLogger,
 } from "@codeonthefly/shared";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import type { CodeModeExecutorClient } from "../../mcp/codemode-client.js";
 import type { ModelMetadata } from "../../model/factory.js";
 import type {
+  ArtifactsRepository,
   AuditRepository,
   ConversationsRepository,
+  ExecutionsRepository,
   MessagesRepository,
   RunsRepository,
 } from "../../persistence/index.js";
@@ -19,6 +22,8 @@ export interface HarnessRepositories {
   readonly messages: MessagesRepository;
   readonly runs: RunsRepository;
   readonly audit: AuditRepository;
+  readonly artifacts: ArtifactsRepository;
+  readonly executions: ExecutionsRepository;
 }
 
 export interface GraphDependencies {
@@ -28,6 +33,7 @@ export interface GraphDependencies {
   readonly repos: HarnessRepositories;
   readonly logger: StructuredLogger;
   readonly emitEvent: (event: HarnessEvent) => void;
+  readonly codeModeClient?: CodeModeExecutorClient;
 }
 
 export function requireRequest(state: HarnessGraphState) {

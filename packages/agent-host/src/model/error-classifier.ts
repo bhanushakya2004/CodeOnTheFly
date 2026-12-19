@@ -14,6 +14,10 @@ interface ErrorLike {
 }
 
 const TRANSIENT_ERROR_NAMES = new Set([
+  "RateLimitError",
+  "APIConnectionError",
+  "APIConnectionTimeoutError",
+  "InternalServerError",
   "ThrottlingException",
   "TooManyRequestsException",
   "ServiceUnavailableException",
@@ -25,6 +29,7 @@ const TRANSIENT_ERROR_NAMES = new Set([
 
 const TRANSIENT_NETWORK_CODES = new Set([
   "ECONNRESET",
+  "ECONNREFUSED",
   "ETIMEDOUT",
   "EAI_AGAIN",
   "ENETUNREACH",
@@ -33,6 +38,8 @@ const TRANSIENT_NETWORK_CODES = new Set([
 ]);
 
 const CONFIG_ERROR_NAMES = new Set([
+  "AuthenticationError",
+  "PermissionDeniedError",
   "AccessDeniedException",
   "UnrecognizedClientException",
   "ExpiredTokenException",
@@ -40,7 +47,7 @@ const CONFIG_ERROR_NAMES = new Set([
   "InvalidSignatureException",
 ]);
 
-/** Maps model finish/stop reasons to harness error classifications when abnormal. */
+/** Maps model finish/stop reasons across LiteLLM/OpenAI/Anthropic/Bedrock to harness classes. */
 export function classifyStopReason(
   stopReason: string | undefined,
 ): ClassifiedError | null {
@@ -49,7 +56,7 @@ export function classifyStopReason(
   }
 
   const normalized = stopReason.toLowerCase();
-  if (normalized === "refusal" || normalized === "content_filtered") {
+  if (normalized === "refusal" || normalized === "content_filter" || normalized === "content_filtered") {
     return {
       errorClass: "model_refusal",
       retryable: false,
@@ -63,14 +70,14 @@ export function classifyStopReason(
       errorClass: "model_truncated",
       retryable: true,
       message: `Model output truncated (stop_reason=${stopReason})`,
-      hint: "Increase MODEL_MAX_TOKENS or ask for a more concise answer.",
+      hint: "Increase MODEL_MAX_TOKENS or request a more concise output.",
     };
   }
 
   return null;
 }
 
-/** Classifies exceptions thrown during model invocation into the canonical harness taxonomy. */
+/** Classifies exceptions thrown during LiteLLM/provider invocation into the canonical taxonomy. */
 export function classifyModelError(error: unknown): ClassifiedError {
   if (error instanceof HarnessError) {
     return {
@@ -107,13 +114,15 @@ export function classifyModelError(error: unknown): ClassifiedError {
     (code !== undefined && TRANSIENT_NETWORK_CODES.has(code)) ||
     statusCode === 429 ||
     (statusCode !== undefined && statusCode >= 500) ||
-    /throttl|rate\s*limit|too many requests|timed?\s*out/i.test(safeMessage)
+    /throttl|rate\s*limit|too many requests|timed?\s*out|econnrefused|connection error/i.test(
+      safeMessage,
+    )
   ) {
     return {
       errorClass: "model_transient",
       retryable: true,
       message: safeMessage,
-      hint: "Transient Bedrock/network error; safe for bounded exponential backoff retry.",
+      hint: "Transient LiteLLM/provider/network error; safe for bounded exponential backoff retry.",
       retryAfterMs: 1000,
       causeName: name,
     };
@@ -123,7 +132,7 @@ export function classifyModelError(error: unknown): ClassifiedError {
     CONFIG_ERROR_NAMES.has(name) ||
     statusCode === 401 ||
     statusCode === 403 ||
-    /could not load credentials|expired token|not authorized|access denied/i.test(
+    /invalid api key|incorrect api key|unauthorized|expired token|access denied|could not load credentials/i.test(
       safeMessage,
     )
   ) {
@@ -131,21 +140,22 @@ export function classifyModelError(error: unknown): ClassifiedError {
       errorClass: "config_error",
       retryable: false,
       message: safeMessage,
-      hint: "Check AWS credentials, AWS_REGION, and Bedrock model access permissions.",
+      hint: "Check LITELLM_BASE_URL, LITELLM_API_KEY, LITELLM_MODEL, and upstream provider keys.",
       causeName: name,
     };
   }
 
   if (
+    name === "BadRequestError" ||
     name === "ValidationException" ||
     statusCode === 400 ||
-    /validation|tool_choice|malformed/i.test(safeMessage)
+    /validation|tool_choice|malformed|unknown model/i.test(safeMessage)
   ) {
     return {
       errorClass: "model_malformed",
       retryable: false,
       message: safeMessage,
-      hint: "Verify MODEL_ID format and Bedrock Converse request parameters.",
+      hint: "Verify LITELLM_MODEL alias in litellm_config.yaml and request schema.",
       causeName: name,
     };
   }

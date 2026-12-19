@@ -25,9 +25,21 @@ interface ResponseMetadataLike {
     totalTokens?: unknown;
     cacheReadInputTokens?: unknown;
     cacheWriteInputTokens?: unknown;
+    prompt_tokens?: unknown;
+    completion_tokens?: unknown;
+    total_tokens?: unknown;
+    prompt_tokens_details?: {
+      cached_tokens?: unknown;
+    };
+  };
+  tokenUsage?: {
+    promptTokens?: unknown;
+    completionTokens?: unknown;
+    totalTokens?: unknown;
   };
   stopReason?: unknown;
   stop_reason?: unknown;
+  finish_reason?: unknown;
 }
 
 function toNonNegativeInt(value: unknown): number {
@@ -39,7 +51,7 @@ function toNonNegativeInt(value: unknown): number {
 
 /**
  * Extracts normalized token usage from LangChain AIMessage.usage_metadata
- * with fallback to Bedrock Converse response_metadata.usage.
+ * with fallback to LiteLLM / OpenAI / Bedrock response_metadata shapes.
  */
 export function extractTokenUsage(
   usageMetadata: unknown,
@@ -55,17 +67,26 @@ export function extractTokenUsage(
   ) as ResponseMetadataLike;
 
   const inputTokens =
-    toNonNegativeInt(um.input_tokens) || toNonNegativeInt(rm.usage?.inputTokens);
+    toNonNegativeInt(um.input_tokens) ||
+    toNonNegativeInt(rm.usage?.inputTokens) ||
+    toNonNegativeInt(rm.usage?.prompt_tokens) ||
+    toNonNegativeInt(rm.tokenUsage?.promptTokens);
   const outputTokens =
-    toNonNegativeInt(um.output_tokens) || toNonNegativeInt(rm.usage?.outputTokens);
+    toNonNegativeInt(um.output_tokens) ||
+    toNonNegativeInt(rm.usage?.outputTokens) ||
+    toNonNegativeInt(rm.usage?.completion_tokens) ||
+    toNonNegativeInt(rm.tokenUsage?.completionTokens);
   const totalTokens =
     toNonNegativeInt(um.total_tokens) ||
     toNonNegativeInt(rm.usage?.totalTokens) ||
+    toNonNegativeInt(rm.usage?.total_tokens) ||
+    toNonNegativeInt(rm.tokenUsage?.totalTokens) ||
     inputTokens + outputTokens;
 
   const cacheReadTokens =
     toNonNegativeInt(um.input_token_details?.cache_read) ||
-    toNonNegativeInt(rm.usage?.cacheReadInputTokens);
+    toNonNegativeInt(rm.usage?.cacheReadInputTokens) ||
+    toNonNegativeInt(rm.usage?.prompt_tokens_details?.cached_tokens);
   const cacheWriteTokens =
     toNonNegativeInt(um.input_token_details?.cache_creation) ||
     toNonNegativeInt(rm.usage?.cacheWriteInputTokens);
@@ -79,7 +100,7 @@ export function extractTokenUsage(
   };
 }
 
-/** Extracts stop_reason / stopReason across LangChain & Bedrock response metadata shapes. */
+/** Extracts finish/stop reason across LangChain, OpenAI/LiteLLM, and Bedrock metadata shapes. */
 export function extractStopReason(responseMetadata: unknown): string | undefined {
   if (typeof responseMetadata !== "object" || responseMetadata === null) {
     return undefined;
@@ -90,6 +111,9 @@ export function extractStopReason(responseMetadata: unknown): string | undefined
   }
   if (typeof rm.stop_reason === "string" && rm.stop_reason.length > 0) {
     return rm.stop_reason;
+  }
+  if (typeof rm.finish_reason === "string" && rm.finish_reason.length > 0) {
+    return rm.finish_reason;
   }
   return undefined;
 }

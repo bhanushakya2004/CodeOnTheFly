@@ -3,14 +3,18 @@
   "compilerOptions": {
     "composite": false,
     "noEmit": true,
+    "jsx": "react-jsx",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "paths": {
       "@codeonthefly/shared": ["./packages/shared/src/index.ts"],
+      "@codeonthefly/capability-gateway": ["./packages/capability-gateway/src/index.ts"],
       "@codeonthefly/agent-host": ["./packages/agent-host/src/index.ts"]
     }
   },
   "include": [
     "vitest.config.ts",
     "packages/*/src/**/*.ts",
+    "packages/*/src/**/*.tsx",
     "packages/*/tests/**/*.ts"
   ]
 }

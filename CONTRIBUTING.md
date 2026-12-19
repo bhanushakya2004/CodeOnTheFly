@@ -1,57 +1,37 @@
 # Contributing to CodeOnTheFly
 
-Thank you for your interest in contributing to **CodeOnTheFly**! We welcome bug fixes, documentation improvements, new MCP connectors, security tests, and architectural enhancements.
+Thank you for contributing to **CodeOnTheFly**! This repository is designed as a clean, modular boilerplate for Code Mode AI agents powered by **LiteLLM**, **LangGraph.js**, **Model Context Protocol (MCP)**, and **Cloudflare Dynamic Workers**.
 
 ## Prerequisites
 
-- **Node.js** `>= 22.15` (Node `24 LTS` recommended)
+- **Node.js** `>= 22.15` (`Node 24 LTS` recommended)
 - **npm** `>= 10`
-- **Docker** & **Docker Compose** (optional for local Node dev; required for containerized runs)
-- **Python / C++ build tools** only if `better-sqlite3` needs to compile from source on your platform
+- **Docker** & **Docker Compose** (for running the containerized LiteLLM + Worker + Web UI stack)
 
-## Getting Started
-
-1. Fork the repository and clone your fork:
-   ```bash
-   git clone https://github.com/bhanushakya2004/CodeOnTheFly.git
-   cd CodeOnTheFly
-   ```
-2. Install workspace dependencies:
-   ```bash
-   npm install
-   ```
-3. Copy the example environment file and configure your settings when running against Amazon Bedrock:
-   ```bash
-   cp .env.example .env
-   ```
-4. Verify everything compiles and passes tests:
-   ```bash
-   npm run typecheck
-   npm run lint
-   npm test
-   npm run build
-   ```
-
-## Workspace Architecture
-
-CodeOnTheFly is organized as an npm workspaces TypeScript monorepo:
-
-- `packages/shared` (`@codeonthefly/shared`): Shared domain contracts, Zod configuration & envelope schemas, error taxonomy, structured logging, redaction, and crypto helpers.
-- `packages/agent-host` (`@codeonthefly/agent-host`): LangGraph.js `StateGraph` orchestration, Bedrock model adapter factory, SQLite persistence (`checkpoints.db` & `harness.db`), and the CLI.
-
-## Development Standards
-
-- **TypeScript Strictness:** All packages compile with `strict`, `noUncheckedIndexedAccess`, and `exactOptionalPropertyTypes` enabled.
-- **Test-Driven Development:** Write unit or integration tests for new logic, edge cases, and failure classifications. Target `>= 80%` test coverage on harness code (`npm run test:coverage`).
-- **Offline Deterministic Tests:** Unit and default integration tests must run without live AWS credentials using deterministic model test doubles. Live Bedrock smoke tests should be run via `npm run test:smoke` gated behind `RUN_LIVE_BEDROCK_TESTS=true`.
-- **Fail-Closed & Least Privilege:** Validate untrusted inputs with Zod, never commit secrets or `.env` files, and never log credentials or raw datasets.
-- **Clean Commits & PRs:** Ensure `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` pass before opening a pull request.
-
-## Running with Docker
+## Local Development
 
 ```bash
-docker compose build
-docker compose run --rm agent-host --help
+git clone https://github.com/bhanushakya2004/CodeOnTheFly.git
+cd CodeOnTheFly
+npm install
+cp .env.example .env
+
+npm run typecheck
+npm run lint
+npm test
+npm run build
 ```
 
-See [README.md](README.md) for full CLI and Docker usage examples.
+## Workspace Packages
+
+- `packages/shared`: Shared domain contracts, Zod env config, HMAC grant signing, SHA-256 audit hash chaining, secret redaction, and structured JSON logging.
+- `packages/capability-gateway`: Minimal Streamable HTTP MCP Capability Gateway with ordered middleware and pluggable tools.
+- `packages/codemode-worker`: Cloudflare Worker running untrusted LLM-generated JavaScript inside `workerd` Dynamic Worker V8 isolates (`globalOutbound: null`, zero secrets).
+- `packages/agent-host`: LangGraph.js orchestration, LiteLLM model factory, AST code validator, SQLite persistence (`checkpoints.db` & `harness.db`), HTTP/SSE server, and CLI.
+- `packages/web-ui`: React + Vite live SSE execution inspector UI.
+
+## Contribution Guidelines
+
+- **TypeScript Strictness:** Keep `npm run typecheck`, `npm run lint`, and `npm run build` green.
+- **Offline Deterministic Tests:** Default unit, contract, `workerd` sandbox, and integration tests must run offline without external LLM API keys (`>= 80%` coverage target). Gate live gateway smoke checks behind `RUN_LIVE_LITELLM_TESTS=true`.
+- **Security Hygiene:** Never commit `.env`, API keys, or SQLite `.db` files, and always validate untrusted inputs/outputs at trust boundaries.

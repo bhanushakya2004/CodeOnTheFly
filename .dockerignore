@@ -1,0 +1,30 @@
+# Git & internal learning/local files
+.git
+.gitignore
+docs
+.archify
+.env
+.env.*
+!.env.example
+.dev.vars
+
+# Dependencies & build outputs
+node_modules
+*/node_modules
+packages/*/node_modules
+dist
+*/dist
+packages/*/dist
+build
+coverage
+*.tsbuildinfo
+
+# Local SQLite databases & logs
+data
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.log
+.wrangler

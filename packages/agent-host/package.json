@@ -1,0 +1,40 @@
+{
+  "name": "@codeonthefly/agent-host",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LangGraph.js agent host, Amazon Bedrock model adapter factory, SQLite checkpoint/harness persistence, and CLI for CodeOnTheFly.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "codeonthefly": "./dist/cli/index.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./cli": {
+      "types": "./dist/cli/index.d.ts",
+      "default": "./dist/cli/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\""
+  },
+  "dependencies": {
+    "@codeonthefly/shared": "*",
+    "@langchain/aws": "^1.5.6",
+    "@langchain/core": "^1.5.6",
+    "@langchain/langgraph": "^1.8.1",
+    "@langchain/langgraph-checkpoint": "^1.2.0",
+    "@langchain/langgraph-checkpoint-sqlite": "^1.1.1",
+    "better-sqlite3": "^12.10.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0"
+  }
+}

@@ -1,0 +1,36 @@
+services:
+  agent-host:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: codeonthefly/agent-host:latest
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HARNESS_ENV: ${HARNESS_ENV:-production}
+      HARNESS_LOG_LEVEL: ${HARNESS_LOG_LEVEL:-info}
+      HARNESS_USER_ID: ${HARNESS_USER_ID:-local-operator}
+      HARNESS_DATA_DIR: /app/data
+      HARNESS_DB_PATH: /app/data/harness.db
+      CHECKPOINTS_DB_PATH: /app/data/checkpoints.db
+      MODEL_PROVIDER: ${MODEL_PROVIDER:-bedrock-converse}
+      MODEL_ID: ${MODEL_ID:-anthropic.claude-sonnet-5-5}
+      MODEL_EFFORT: ${MODEL_EFFORT:-medium}
+      MODEL_MAX_TOKENS: ${MODEL_MAX_TOKENS:-16000}
+      ALLOW_FABLE_MODELS: ${ALLOW_FABLE_MODELS:-true}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+      AWS_BEARER_TOKEN_BEDROCK: ${AWS_BEARER_TOKEN_BEDROCK:-}
+    volumes:
+      - ./data:/app/data
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 512M

@@ -37,6 +37,13 @@ export function createDiscoverNode(deps: GraphDependencies) {
             step: 3,
           },
         );
+        deps.emitEvent({
+          type: "capabilities.discovered",
+          runId: req.runId,
+          declarationHash: tool.declarationHash,
+          upstreamTools: [...tool.upstreamTools],
+          codeToolDescription: tool.description,
+        });
         return {
           capabilities: {
             codeToolDescription: tool.description,

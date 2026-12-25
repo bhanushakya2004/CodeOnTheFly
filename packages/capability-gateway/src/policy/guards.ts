@@ -16,10 +16,10 @@ export interface AuthenticatedCaller {
 }
 
 export const GATEWAY_TOOL_ALLOWLIST = new Set([
-  "sample_logs_list_services",
-  "sample_logs_stats",
-  "sample_logs_query",
-  "sample_region_metrics",
+  "calc_pricing_plans",
+  "calc_tax_and_promos",
+  "calc_fx_rates",
+  "calc_customer_accounts",
 ]);
 
 export class GatewayHttpError extends Error {

@@ -58,7 +58,7 @@ describe("CodeOnTheFly E2E MVP: AgentHost + Dynamic Worker + Capability Gateway 
     await gateway?.close();
   });
 
-  it("self-corrects rejected code, executes valid JS in Dynamic Worker, persists artifacts, and streams SSE", async () => {
+  it("self-corrects rejected code, executes valid JS in Dynamic Worker, persists artifacts, and streams thinking + SSE", async () => {
     const dir = makeTempDir();
     const config = loadConfig({
       HARNESS_DATA_DIR: dir,
@@ -70,6 +70,10 @@ describe("CodeOnTheFly E2E MVP: AgentHost + Dynamic Worker + Capability Gateway 
     const fakeModel = new FakeChatModel([
       // 1. Model initially tries forbidden fetch() -> validate_code rejects & feeds back
       {
+        content: [
+          { type: "thinking", thinking: "First attempt: trying direct fetch to check boundary." },
+          { type: "text", text: "Let me inspect the service logs." },
+        ],
         toolCalls: [
           {
             id: "tc_bad_1",
@@ -84,16 +88,26 @@ describe("CodeOnTheFly E2E MVP: AgentHost + Dynamic Worker + Capability Gateway 
       },
       // 2. Model corrects itself to use codemode.* inside the Dynamic Worker isolate
       {
+        content: [
+          { type: "thinking", thinking: "fetch is disallowed; switching to codemode.calc_pricing_plans and calc_tax_and_promos." },
+          { type: "text", text: "Rewriting to use codemode.* capabilities inside the Dynamic Worker." },
+        ],
         toolCalls: [
           {
             id: "tc_good_2",
             name: "codemode_code",
             args: {
               code: `async () => {
-                console.log("analyzing sample services inside Dynamic Worker");
-                const stats = await codemode.sample_logs_stats({ group_by: ["service"], filter: { level: "error" } });
-                const regions = await codemode.sample_region_metrics({});
-                return { topErrorService: stats.data[0]?.key?.service, errorCount: stats.data[0]?.count, regions: regions.data.length };
+                console.log("calculating Pro quote with India GST inside Dynamic Worker");
+                const [plans, tax] = await Promise.all([
+                  codemode.calc_pricing_plans({ plan_id: "pro" }),
+                  codemode.calc_tax_and_promos({ region: "IN", coupon_code: "STARTUP20" }),
+                ]);
+                const p = plans.data.plans[0];
+                const afterVol = 140 * p.base_monthly_usd_per_seat * 0.90;
+                const afterAnn = afterVol * (1 - p.annual_discount_pct / 100);
+                const totalUsd = Number(((afterAnn - Math.min(afterAnn * 0.20, 500)) * 1.18).toFixed(2));
+                return { plan: p.plan_id, totalUsd, tax: tax.data.tax_rules[0].tax_name };
               }`,
             },
           },
@@ -103,7 +117,7 @@ describe("CodeOnTheFly E2E MVP: AgentHost + Dynamic Worker + Capability Gateway 
       },
       // 3. Final grounded answer after observing sandbox output
       {
-        content: "orders-api has the highest error count across 3 monitored regions.",
+        content: "For 140 Pro annual seats in India with STARTUP20 and 18% GST, the total is $4338.74/mo.",
         inputTokens: 110,
         outputTokens: 18,
       },
@@ -124,7 +138,7 @@ describe("CodeOnTheFly E2E MVP: AgentHost + Dynamic Worker + Capability Gateway 
         Accept: "text/event-stream",
       },
       body: JSON.stringify({
-        prompt: "Which service has the most errors across our regions?",
+        prompt: "Quote 140 Pro annual seats with STARTUP20 in India (with GST).",
         stream: true,
       }),
     });
@@ -134,12 +148,35 @@ describe("CodeOnTheFly E2E MVP: AgentHost + Dynamic Worker + Capability Gateway 
     const sseBody = await sseRes.text();
 
     expect(sseBody).toContain("event: run.started");
+    expect(sseBody).toContain("event: capabilities.discovered");
+    expect(sseBody).toContain("event: model.requested");
+    expect(sseBody).toContain("event: model.completed");
+    expect(sseBody).toContain("thinkingText");
     expect(sseBody).toContain("event: code.generated");
     expect(sseBody).toContain("event: code.validated");
     expect(sseBody).toContain("event: sandbox.started");
     expect(sseBody).toContain("event: sandbox.completed");
+    expect(sseBody).toContain('"subcalls":2');
     expect(sseBody).toContain("event: run.completed");
     expect(sseBody).toContain("event: final");
+
+    // Verify /api/capabilities & /api/config
+    const cfgRes = await fetch(`${api.url}/api/config`);
+    expect(cfgRes.status).toBe(200);
+    const cfgJson = (await cfgRes.json()) as {
+      modelProvider: string;
+      awsRegion: string;
+      availableModels: string[];
+    };
+    expect(cfgJson.modelProvider).toBe("bedrock-converse");
+    expect(cfgJson.awsRegion).toBe("us-east-1");
+    expect(cfgJson.availableModels).toEqual(["us.anthropic.claude-sonnet-5"]);
+
+    const capRes = await fetch(`${api.url}/api/capabilities`);
+    expect(capRes.status).toBe(200);
+    const capJson = (await capRes.json()) as { ok: boolean; upstreamTools: string[] };
+    expect(capJson.ok).toBe(true);
+    expect(capJson.upstreamTools).toContain("calc_pricing_plans");
 
     // Verify full persisted artifacts & executions via REST history API
     const listRes = await fetch(`${api.url}/api/conversations`);
@@ -171,7 +208,6 @@ describe("CodeOnTheFly E2E MVP: AgentHost + Dynamic Worker + Capability Gateway 
 
     // Ensure FakeChatModel had codemode_code bound
     expect(fakeModel.recordedBoundTools.length).toBeGreaterThanOrEqual(1);
-    // Keep unused import type check clean
     const _unused: HarnessEvent | null = null;
     expect(_unused).toBeNull();
   });

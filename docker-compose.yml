@@ -1,27 +1,4 @@
 services:
-  litellm:
-    image: ghcr.io/berriai/litellm:main-latest
-    command: ["--config", "/app/config.yaml", "--port", "4000"]
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-litellm-local-dev}
-      AWS_REGION: ${AWS_REGION:-us-east-1}
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
-      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-    volumes:
-      - ./litellm_config.yaml:/app/config.yaml:ro
-    ports:
-      - "127.0.0.1:4000:4000"
-    deploy:
-      resources:
-        limits:
-          memory: 768M
-
   capability-gateway:
     build:
       context: .
@@ -114,10 +91,9 @@ services:
       API_BIND_HOST: 0.0.0.0
       API_PORT: 3001
       API_CORS_ORIGINS: ${API_CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
-      MODEL_PROVIDER: ${MODEL_PROVIDER:-litellm}
-      LITELLM_BASE_URL: ${DOCKER_LITELLM_BASE_URL:-http://litellm:4000/v1}
-      LITELLM_API_KEY: ${LITELLM_API_KEY:-sk-litellm-local-dev}
-      LITELLM_MODEL: ${LITELLM_MODEL:-codeonthefly-default}
+      MODEL_PROVIDER: ${MODEL_PROVIDER:-bedrock-converse}
+      MODEL_ID: ${MODEL_ID:-${BEDROCK_MODEL_ID:-us.anthropic.claude-sonnet-5}}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
       MODEL_EFFORT: ${MODEL_EFFORT:-medium}
       MODEL_MAX_TOKENS: ${MODEL_MAX_TOKENS:-16000}
       ALLOW_FABLE_MODELS: ${ALLOW_FABLE_MODELS:-true}
@@ -180,9 +156,9 @@ services:
       HARNESS_DATA_DIR: /app/data
       HARNESS_DB_PATH: /app/data/harness.db
       CHECKPOINTS_DB_PATH: /app/data/checkpoints.db
-      LITELLM_BASE_URL: ${DOCKER_LITELLM_BASE_URL:-http://litellm:4000/v1}
-      LITELLM_API_KEY: ${LITELLM_API_KEY:-sk-litellm-local-dev}
-      LITELLM_MODEL: ${LITELLM_MODEL:-codeonthefly-default}
+      MODEL_PROVIDER: ${MODEL_PROVIDER:-bedrock-converse}
+      MODEL_ID: ${MODEL_ID:-${BEDROCK_MODEL_ID:-us.anthropic.claude-sonnet-5}}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
       GATEWAY_URL: http://capability-gateway:7100/mcp
       GATEWAY_GRANT_SECRET: ${GATEWAY_GRANT_SECRET:-dev-grant-signing-secret}
       CODEMODE_WORKER_URL: http://codemode-worker:8787/mcp

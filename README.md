@@ -1,32 +1,33 @@
+<div align="center">
+
 # CodeOnTheFly
+
+**Open-source TypeScript MVP & learning boilerplate for Code Mode AI agents: LangGraph.js orchestration, Amazon Bedrock (`ChatBedrockConverse`), Cloudflare Dynamic Workers (V8 isolates), policy-enforcing MCP Capability Gateway, SQLite persistence, and a live React SSE Inspector.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22.15-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
-[![LiteLLM](https://img.shields.io/badge/LLM%20Gateway-LiteLLM-4F46E5)](https://docs.litellm.ai/)
+[![Amazon Bedrock](https://img.shields.io/badge/Model-Amazon%20Bedrock-FF9900?logo=amazonaws&logoColor=white)](https://aws.amazon.com/bedrock/)
 [![LangGraph.js](https://img.shields.io/badge/Orchestration-LangGraph.js-1C3C3C)](https://langchain-ai.github.io/langgraphjs/)
 [![Cloudflare Dynamic Workers](https://img.shields.io/badge/Sandbox-Cloudflare%20Dynamic%20Workers-F38020?logo=cloudflare&logoColor=white)](https://developers.cloudflare.com/dynamic-workers/)
-[![MCP](https://img.shields.io/badge/Protocol-Model%20Context%20Protocol-000000)](https://modelcontextprotocol.io/)
+[![MCP](https://img.shields.io/badge/Protocol-MCP%20Streamable%20HTTP-000000)](https://modelcontextprotocol.io/)
 [![React](https://img.shields.io/badge/UI-React%20%2B%20SSE-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![Docker](https://img.shields.io/badge/Docker-Compose%20Ready-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
-[![PRs Welcome](https://img.shields.io/badge/PRs-Welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-**CodeOnTheFly** is an open-source TypeScript **MVP boilerplate** for building AI agents that **write JavaScript on the fly and execute it at runtime inside isolated Cloudflare Dynamic Workers (V8 isolates)** — orchestrated with **LangGraph.js**, routed centrally through **LiteLLM**, mediated by a policy-enforcing **MCP Capability Gateway**, and observable live in both a **React SSE Inspector UI** and a **verbose CLI**.
-
-> **Repository Description:** Open-source TypeScript boilerplate for Code Mode AI agents: LiteLLM gateway routing, LangGraph.js orchestration, Cloudflare Dynamic Workers (V8 isolates), MCP Capability Gateway, SQLite persistence, React SSE visual inspector, and Docker Compose.
->
-> **Topics / Tags:** `typescript` · `agent-harness` · `llm-agents` · `litellm` · `langgraph` · `model-context-protocol` · `mcp` · `cloudflare-workers` · `dynamic-workers` · `code-mode` · `sqlite` · `react` · `docker`
+</div>
 
 ---
 
-## Why Use This Boilerplate?
+## What Is CodeOnTheFly?
 
-Traditional tool-calling loops force raw data through model context on every turn. **CodeOnTheFly** implements the **Code Mode** pattern cleanly out of the box so you can plug in your own data sources and capabilities:
+Traditional tool-calling agents bounce raw records back into the model's context window on every turn. **CodeOnTheFly** implements the **Code Mode** pattern cleanly end-to-end so you can study, inspect, and extend every boundary:
 
-1. **Central Model Routing via LiteLLM:** Route requests to Amazon Bedrock, OpenAI, Anthropic, or local Ollama through one OpenAI-compatible gateway (`litellm_config.yaml`) with unified token tracking, retries, and model alias switching.
-2. **Runtime JavaScript Execution in V8 Isolates:** The model emits `async () => { ... }` functions against typed `codemode.*` declarations. Code runs inside a fresh **Cloudflare Dynamic Worker** (`globalOutbound: null`, zero secrets in isolate `env`, subcall and byte limits), not in `eval()` or the browser.
-3. **Policy-Enforcing MCP Capability Gateway:** All capability calls from the isolate cross Workers RPC to a single trusted Gateway enforcing Origin checks, constant-time Bearer auth, HMAC per-run grant tokens, Zod validation, and row/byte caps.
-4. **Full Visibility (Web UI + CLI):** Watch every graph transition, generated JavaScript artifact, validation finding, Dynamic Worker `console.log`, and token count live in the React UI or terminal (`--verbose`).
+1. **Why Code Mode + Dynamic Workers for SaaS Billing?** LLMs frequently make mistakes in multi-step percentage, cap, tax, and currency arithmetic. Here, Amazon Bedrock writes plain JavaScript rules at runtime, a Cloudflare Dynamic Worker V8 isolate runs the math deterministically with zero secrets or internet egress, and only the exact compact summary returns to the model.
+2. **Explicit LangGraph.js Orchestration (`packages/agent-host`):** A typed 9-node `StateGraph` (`intake -> build_context -> discover -> agent -> validate_code -> execute_tools -> classify -> respond -> finalize`) with transient retry policies, bounded semantic self-correction, and split SQLite persistence (`checkpoints.db` + tamper-evident SHA-256 hash-chained `harness.db`).
+3. **Direct Amazon Bedrock Integration (`@langchain/aws`):** Calls Bedrock Converse (`ChatBedrockConverse`) directly using AWS credentials and `BEDROCK_MODEL_ID` / `MODEL_ID` (`us.anthropic.claude-sonnet-5`), extracting reasoning blocks, tool calls, and token usage (`input`, `output`, `cache_read`, `cache_write`).
+4. **Isolated Cloudflare Dynamic Workers (`packages/codemode-worker`):** Converts Gateway MCP schemas into `codemode.*` TypeScript declarations via `@cloudflare/codemode`, then executes LLM-written `async () => { ... }` JavaScript inside fresh `workerd` V8 isolates (`globalOutbound: null`, zero Node globals, zero secrets, 20-subcall cap, 30 s timeout). *Code runs inside server-side `workerd` V8 isolates—never in the browser.*
+5. **Policy-Enforcing MCP Capability Gateway (`packages/capability-gateway`):** Enforces strict middleware order (`Origin` guard -> 256 KB body cap -> constant-time Bearer `timingSafeEqual` -> short-lived HMAC `x-grant` token verification -> Zod schemas -> row/byte caps -> uniform redacted `Envelope`).
+6. **Chatbot Screen + "Behind the Scenes" Visual Flow UI (`packages/web-ui`):** Opens cleanly as a focused chat interface with a **Behind the Scenes** toggle revealing an interactive 6-stage graphical architecture flow, agent-generated JavaScript (`Code2`), Cloudflare Dynamic Worker V8 execution logs/results, and LangGraph step timings over Server-Sent Events (SSE).
 
 ---
 
@@ -34,15 +35,24 @@ Traditional tool-calling loops force raw data through model context on every tur
 
 ```mermaid
 flowchart LR
-  UI["Web UI (React + SSE)<br/>& Verbose CLI"] --> API["Agent Host<br/>Node.js · LangGraph.js · HTTP/SSE"]
-  API -->|"OpenAI-compatible /v1"| LITE["LiteLLM Proxy Gateway<br/>Routing · Token Tracking · Fallbacks"]
-  LITE --> PROV["Bedrock / OpenAI / Anthropic / Ollama"]
-  API --- SQ[("SQLite<br/>checkpoints.db + harness.db")]
-  API -->|"MCP: code tool"| CMW["Code Mode Worker<br/>Cloudflare workerd + LOADER"]
-  CMW --> SBX["Dynamic Worker Sandbox<br/>V8 isolate · no network · no secrets"]
+  UI["React Web UI (:5173)<br/>& Verbose CLI"] -->|"POST /api/runs (SSE)"| HOST["Agent Host (:3001)<br/>LangGraph.js · acorn · SSE"]
+  HOST -->|"Converse API (SigV4)"| BR["Amazon Bedrock<br/>Claude Sonnet 5 (us.anthropic.claude-sonnet-5)"]
+  HOST --- SQ[("SQLite (/app/data)<br/>checkpoints.db + harness.db")]
+  HOST -->|"POST /mcp (Bearer + x-grant)"| CMW["Code Mode Worker (:8787)<br/>Cloudflare workerd + LOADER"]
+  CMW -->|"DynamicWorkerExecutor<br/>globalOutbound: null"| SBX["Dynamic Worker V8 Isolate<br/>No network · No secrets"]
   SBX -. "codemode.* RPC stubs" .-> CMW
-  CMW -->|"MCP + Bearer + x-grant"| GW["Capability Gateway<br/>Auth · Limits · Sample Capabilities"]
+  CMW -->|"POST /mcp (Bearer + x-grant)"| GW["Capability Gateway (:7100)<br/>calc_pricing_plans · tax_and_promos · fx · customers"]
 ```
+
+---
+
+## How One Request Runs
+
+1. **Discover (`discover`):** `agent-host` calls `codemode-worker` (`POST /mcp` `server/discover`), which turns `capability-gateway` schemas into `declare const codemode: { ... }` TypeScript types.
+2. **Reason & Write Code (`agent`):** `ChatBedrockConverse` sends your prompt and the single `codemode_code` tool to Amazon Bedrock. The model reasons and emits an `async () => { ... }` function.
+3. **Validate (`validate_code`):** Raw code is persisted to `code_artifacts` **before** static checks (`acorn` JS parse, 32 KB limit, disallowed API scan, allow-listed `codemode.*` check). Rejections loop back to `agent` (up to `maxCorrections`).
+4. **Execute in V8 Isolate (`execute_tools`):** `agent-host` signs a 60 s HMAC `x-grant` token and sends the code to `workerd`. Inside the Dynamic Worker isolate, `codemode.*` calls cross Workers RPC to `capability-gateway` and return only a compact JSON summary.
+5. **Synthesize & Audit (`respond -> finalize`):** Bedrock reads the bounded `<= 8 KB` sandbox output, writes the final answer, updates SQLite checkpoints, and appends a SHA-256 chained audit record.
 
 ---
 
@@ -50,20 +60,18 @@ flowchart LR
 
 ```text
 CodeOnTheFly/
-├── .github/                       # Issue/PR templates and CI workflow
 ├── packages/
-│   ├── shared/                    # @codeonthefly/shared — config, contracts, crypto/grants, logger
-│   ├── capability-gateway/        # @codeonthefly/capability-gateway — MCP server + sample capabilities
-│   ├── codemode-worker/           # @codeonthefly/codemode-worker — Cloudflare Dynamic Worker sandbox
-│   ├── agent-host/                # @codeonthefly/agent-host — LangGraph engine, LiteLLM, SQLite, SSE API, CLI
-│   └── web-ui/                    # @codeonthefly/web-ui — React + Vite live SSE inspector dashboard
-├── litellm_config.yaml            # Central LiteLLM proxy routing configuration
-├── Dockerfile                     # Multi-stage runtime image for Node + workerd services
-├── docker-compose.yml             # Full MVP stack (LiteLLM, Gateway, Worker, Agent API, Web UI)
-├── .env.example                   # Environment configuration template
+│   ├── shared/               # @codeonthefly/shared — Zod env config, contracts, HMAC grants, SHA-256 audit, redaction
+│   ├── capability-gateway/   # @codeonthefly/capability-gateway — Streamable HTTP MCP server + sample tools
+│   ├── codemode-worker/      # @codeonthefly/codemode-worker — Cloudflare workerd + Dynamic Worker LOADER sandbox
+│   ├── agent-host/           # @codeonthefly/agent-host — LangGraph.js engine, Bedrock Converse, SQLite, SSE API, CLI
+│   └── web-ui/               # @codeonthefly/web-ui — React + Vite + Nginx live LangGraph & sandbox inspector
+├── Dockerfile                # Multi-stage runtime image for Node + workerd services
+├── docker-compose.yml        # Full 4-service MVP stack (capability-gateway, codemode-worker, agent-host-api, web-ui)
+├── .env.example              # Environment configuration template
 ├── CONTRIBUTING.md
 ├── SECURITY.md
-└── LICENSE                        # MIT License
+└── LICENSE                   # MIT License
 ```
 
 ---
@@ -72,43 +80,41 @@ CodeOnTheFly/
 
 ### Option 1: Docker Compose (Recommended)
 
-1. Copy `.env.example` to `.env` and add your upstream provider key(s) (e.g. `AWS_*` for Bedrock, `OPENAI_API_KEY`, or `ANTHROPIC_API_KEY` consumed by `litellm_config.yaml`):
+1. Copy `.env.example` to `.env` and add your AWS Bedrock credentials and desired `MODEL_ID` / `AWS_REGION`:
    ```bash
    cp .env.example .env
    ```
-2. Build and start the full MVP stack (`litellm`, `capability-gateway`, `codemode-worker`, `agent-host-api`, and `web-ui`):
+2. Build and launch the full MVP stack (`capability-gateway`, `codemode-worker`, `agent-host-api`, and `web-ui`):
    ```bash
    docker compose up --build
    ```
-3. Open the visual Web UI at **http://localhost:5173**!
-4. Or invoke the CLI against the running stack:
+3. Open **http://localhost:5173** to chat with the agent and watch every LangGraph step, Bedrock thought, generated JS artifact, and `workerd` V8 execution live.
+3. **Open the UI** or CLI using the built-in **Pricing, Discount, Tax & Currency Calculator** (`calc_pricing_plans`, `calc_tax_and_promos`, `calc_fx_rates`, `calc_customer_accounts`):
    ```bash
-   docker compose --profile cli run --rm agent-host-cli ask --verbose "Which service has the most errors?"
+   docker compose --profile cli run --rm agent-host-cli ask --verbose "Quote 140 Pro seats billed annually with STARTUP20 in India (INR) including 18% GST."
    ```
 
 ### Option 2: Local Development (Node.js `>= 22.15`)
 
 ```bash
-# 1. Install all workspace dependencies
+# 1. Install dependencies & configure .env
 npm install
-
-# 2. Configure environment variables
 cp .env.example .env
 
-# 3. Build all TypeScript packages and Web UI
+# 2. Build all TypeScript packages and Web UI
 npm run build
 
-# 4. Run each service in separate terminals (with LiteLLM running on :4000)
+# 3. Start each service in separate terminals
 npm run dev:gateway   # Capability Gateway on :7100
 npm run dev:worker    # Cloudflare Dynamic Worker (workerd) on :8787
 npm run dev:api       # Agent Host HTTP/SSE API on :3001
 npm run dev:ui        # React + Vite Web UI on :5173
 ```
 
-You can also run prompts directly via the CLI with verbose step/code/sandbox logs:
+Useful CLI commands:
 
 ```bash
-npm run cli -- ask --verbose "Compare error counts and latency across services."
+npm run cli -- ask --verbose "Compare monthly bills across acme_corp, nova_labs, and fin_pulse in USD and INR."
 npm run cli -- list
 npm run cli -- history --thread <conversation_id>
 npm run cli -- verify-audit
@@ -116,18 +122,27 @@ npm run cli -- verify-audit
 
 ---
 
+## Security & Trust Boundaries
+
+| Boundary | Control |
+|---|---|
+| **Untrusted LLM JS (`workerd` V8 isolate)** | `globalOutbound: null` (blocks `fetch` / sockets), zero `fs` / `process` / `require` / env secrets, 30 s timeout, 20 RPC subcall cap, 24k-char truncation |
+| **Capability Gateway (`:7100/mcp`)** | Origin guard, 256 KB streaming cap, constant-time Bearer auth (`timingSafeEqual`), 60 s HMAC `x-grant` verification, Zod validation, 72 h range & row/byte caps |
+| **Host Validation & Persistence** | Code persisted **before** static `acorn` checks (`code_artifacts`), `audit_events` protected by append-only triggers + SHA-256 hash chain, secret redaction on logs/errors |
+
+---
+
 ## Extending This Boilerplate
 
-To adapt **CodeOnTheFly** for your own domain:
-1. **Add capabilities:** Register your own read-only tools in [`packages/capability-gateway/src/tools/`](packages/capability-gateway/src/tools/) — `@cloudflare/codemode` automatically turns their JSON Schemas into `codemode.*` TypeScript definitions for the LLM.
-2. **Swap or route models:** Edit [`litellm_config.yaml`](litellm_config.yaml) or pass `LITELLM_MODEL` without changing application code.
-3. **Customize validation or budgets:** Adjust static AST/policy checks in [`packages/agent-host/src/code/validator.ts`](packages/agent-host/src/code/validator.ts) and run limits in [`.env.example`](.env.example).
+1. **Add custom tools:** Add Zod schemas and handlers in [`packages/capability-gateway/src/tools/`](packages/capability-gateway/src/tools/) and register them in `catalog.ts` and `GATEWAY_TOOL_ALLOWLIST`. `@cloudflare/codemode` automatically exposes them as typed `codemode.*` functions.
+2. **Configure your Bedrock model:** Set `BEDROCK_MODEL_ID` (or `MODEL_ID`) and `AWS_REGION` in `.env` without changing graph code.
+3. **Customize validation or run budgets:** Adjust static AST checks in [`packages/agent-host/src/code/validator.ts`](packages/agent-host/src/code/validator.ts) and limits in [`.env.example`](.env.example).
 
 ---
 
 ## Testing & Verification
 
-All unit, contract, SQLite restart, real `workerd` isolation (`S-01`–`S-07`), and SSE end-to-end tests run offline with deterministic model test doubles:
+All unit, contract, SQLite restart, real `workerd` isolation (`S-01`–`S-07`), and SSE end-to-end tests run offline with deterministic `BaseChatModel` doubles:
 
 ```bash
 npm run typecheck
@@ -136,10 +151,10 @@ npm test
 npm run test:coverage
 ```
 
-Optional live test against a running LiteLLM gateway:
+Optional live test against Amazon Bedrock (requires `bedrock:InvokeModel` IAM access in `.env`):
 
 ```bash
-RUN_LIVE_LITELLM_TESTS=true npm run test:smoke
+RUN_LIVE_BEDROCK_TESTS=true npm run test:smoke
 ```
 
 ---

@@ -177,12 +177,6 @@ export class AgentHarness {
         ? { modelIdOverride: input.modelIdOverride }
         : {}),
       ...(this.customModel !== undefined ? { customModel: this.customModel } : {}),
-      litellmMetadata: {
-        runId,
-        traceId,
-        conversationId,
-        tags: ["codeonthefly", variant],
-      },
     });
 
     const emitEvent: HarnessEventListener = (event) => {
@@ -370,6 +364,11 @@ export class AgentHarness {
   getAuditEventsForRun(runId: string) {
     this.assertOpen();
     return this.repos.audit.listByRun(runId);
+  }
+
+  async discoverCapabilities(forceRefresh = false) {
+    this.assertOpen();
+    return this.codeModeClient.discoverCodeTool(forceRefresh);
   }
 
   verifyAuditChain(): AuditVerificationResult {

@@ -27,7 +27,7 @@ export type ConversationStatus = z.infer<typeof ConversationStatusSchema>;
 export const MessageRoleSchema = z.enum(["user", "assistant", "system_note"]);
 export type MessageRole = z.infer<typeof MessageRoleSchema>;
 
-export const ModelProviderSchema = z.enum(["litellm", "openai-compatible"]);
+export const ModelProviderSchema = z.enum(["bedrock-converse"]);
 export type ModelProvider = z.infer<typeof ModelProviderSchema>;
 
 export const ModelEffortSchema = z.enum(["low", "medium", "high"]);

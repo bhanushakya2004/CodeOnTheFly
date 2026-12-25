@@ -42,7 +42,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "test:smoke": "tsx packages/agent-host/tests/smoke/litellm-smoke.ts",
+    "test:smoke": "tsx packages/agent-host/tests/smoke/bedrock-smoke.ts",
     "cli": "node packages/agent-host/dist/cli/index.js",
     "api": "node packages/agent-host/dist/server/http-server.js",
     "dev:gateway": "npm --workspace=packages/capability-gateway run dev",

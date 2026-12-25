@@ -50,15 +50,15 @@ describe("Capability Gateway MCP server & security middleware", () => {
     });
     expect(missingGrant.status).toBe(403);
 
-    // 4. Valid worker token + valid grant -> 200 and executes sample_logs_stats
+    // 4. Valid worker token + valid grant -> 200 and executes calc_pricing_plans
     const grant = signRunGrantToken(config.mcp.gatewayGrantSecret, {
       runId: "01JDRUN",
       variant: "C_codemode",
-      allowedTools: ["sample_logs_stats", "sample_region_metrics"],
+      allowedTools: ["calc_pricing_plans", "calc_fx_rates"],
       exp: Date.now() + 60_000,
     });
 
-    const statsRes = await fetch(gw.url, {
+    const plansRes = await fetch(gw.url, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${config.mcp.gatewayWorkerToken}`,
@@ -70,19 +70,19 @@ describe("Capability Gateway MCP server & security middleware", () => {
         id: 2,
         method: "tools/call",
         params: {
-          name: "sample_logs_stats",
-          arguments: { group_by: ["service"], filter: { level: "error" } },
+          name: "calc_pricing_plans",
+          arguments: { plan_id: "pro" },
         },
       }),
     });
-    expect(statsRes.status).toBe(200);
-    const statsJson = (await statsRes.json()) as {
-      result: { structuredContent: { ok: boolean; data: Array<{ key: { service: string }; count: number }> } };
+    expect(plansRes.status).toBe(200);
+    const plansJson = (await plansRes.json()) as {
+      result: { structuredContent: { ok: boolean; data: { plans: Array<{ plan_id: string }> } } };
     };
-    expect(statsJson.result.structuredContent.ok).toBe(true);
-    expect(statsJson.result.structuredContent.data.length).toBeGreaterThan(0);
+    expect(plansJson.result.structuredContent.ok).toBe(true);
+    expect(plansJson.result.structuredContent.data.plans[0]?.plan_id).toBe("pro");
 
-    // 5. Grant excludes sample_logs_query -> 403
+    // 5. Grant excludes calc_customer_accounts -> 403
     const deniedTool = await fetch(gw.url, {
       method: "POST",
       headers: {
@@ -95,7 +95,7 @@ describe("Capability Gateway MCP server & security middleware", () => {
         id: 3,
         method: "tools/call",
         params: {
-          name: "sample_logs_query",
+          name: "calc_customer_accounts",
           arguments: { limit: 5 },
         },
       }),
@@ -119,7 +119,7 @@ describe("Capability Gateway MCP server & security middleware", () => {
         id: 4,
         method: "tools/call",
         params: {
-          name: "sample_logs_query",
+          name: "calc_customer_accounts",
           arguments: { limit: 500 },
         },
       }),

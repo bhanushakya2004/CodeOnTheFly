@@ -35,7 +35,7 @@ export function createClassifyNode(deps: GraphDependencies) {
         message: exec.errorMessage ?? `Sandbox ended with status=${exec.status}`,
         hint:
           errorClass === "sandbox_limit"
-            ? "Use source-side aggregation (`sample_logs_stats`) and reduce subcalls."
+            ? "Filter customer queries tightly and stay within the 20-subcall budget."
             : "Inspect the runtime error & console logs and fix the JavaScript.",
       };
 

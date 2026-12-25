@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { ulid } from "ulid";
+import { monotonicFactory } from "ulid";
 import { z } from "zod";
+
+const generateMonotonicUlid = monotonicFactory();
 
 export const NonEmptyStringSchema = z.string().trim().min(1);
 
@@ -8,9 +10,9 @@ export const UlidSchema = z
   .string()
   .regex(/^[0-9A-HJKMNP-TV-Z]{26}$/, "Expected a valid 26-character ULID");
 
-/** Generates a sortable ULID for conversations, runs, messages, and audit entries. */
+/** Generates a strictly monotonic ULID for conversations, runs, messages, and audit entries. */
 export function newId(): string {
-  return ulid();
+  return generateMonotonicUlid();
 }
 
 /** Generates a 32-hex-character W3C-compatible trace ID. */

@@ -35,7 +35,10 @@ describe("Cloudflare Dynamic Worker Sandbox (workerd + LOADER)", () => {
     await gateway?.close();
   });
 
-  async function callCodeTool(code: string, allowedTools = ["sample_logs_stats", "sample_region_metrics"]) {
+  async function callCodeTool(
+    code: string,
+    allowedTools = ["calc_pricing_plans", "calc_tax_and_promos", "calc_fx_rates"],
+  ) {
     const grant = signRunGrantToken(config.mcp.gatewayGrantSecret, {
       runId: "01JDSBXRUN",
       variant: "C_codemode",
@@ -95,34 +98,42 @@ describe("Cloudflare Dynamic Worker Sandbox (workerd + LOADER)", () => {
     };
     expect(body.result.tools).toHaveLength(1);
     expect(body.result.tools[0]?.name).toBe("code");
-    expect(body.result.tools[0]?.description).toContain("sample_logs_stats");
+    expect(body.result.tools[0]?.description).toContain("calc_pricing_plans");
   });
 
-  it("executes LLM-generated JS calling Gateway capabilities over RPC and captures console.log", async () => {
+  it("executes LLM-generated deterministic math JS inside Dynamic Worker and captures console.log", async () => {
     const payload = await callCodeTool(`
       async () => {
-        console.log("joining logs and region SLA metrics inside Dynamic Worker");
-        const [stats, regions] = await Promise.all([
-          codemode.sample_logs_stats({ group_by: ["service"], filter: { level: "error" } }),
-          codemode.sample_region_metrics({}),
+        console.log("computing Pro annual quote with GST & FX inside Dynamic Worker");
+        const [planRes, taxRes, fxRes] = await Promise.all([
+          codemode.calc_pricing_plans({ plan_id: "pro" }),
+          codemode.calc_tax_and_promos({ region: "IN", coupon_code: "STARTUP20" }),
+          codemode.calc_fx_rates({ target: "INR" }),
         ]);
-        if (!stats.ok || !regions.ok) return { ok: false };
-        return {
-          topService: stats.data[0]?.key?.service,
-          regionCount: regions.data.length,
-        };
+        if (!planRes.ok || !taxRes.ok || !fxRes.ok) return { ok: false };
+        const plan = planRes.data.plans[0];
+        const seats = 140;
+        const rawMonthly = seats * plan.base_monthly_usd_per_seat;
+        const afterVolume = rawMonthly * (1 - 0.10); // 10% volume slab (50-199 seats)
+        const afterAnnual = afterVolume * (1 - plan.annual_discount_pct / 100);
+        const promoCap = Math.min(afterAnnual * 0.20, 500);
+        const discountedUsd = afterAnnual - promoCap;
+        const totalUsd = Number((discountedUsd * 1.18).toFixed(2));
+        const totalInr = Number((totalUsd * fxRes.data.rates.INR).toFixed(2));
+        return { plan: plan.plan_id, totalUsd, totalInr };
       }
     `);
 
     expect(payload.result.isError).toBeUndefined();
     expect(payload.result.structuredContent.ok).toBe(true);
-    expect(payload.result.structuredContent.subcalls).toBe(2);
+    expect(payload.result.structuredContent.subcalls).toBe(3);
     expect(payload.result.structuredContent.logs).toContain(
-      "joining logs and region SLA metrics",
+      "computing Pro annual quote with GST & FX inside Dynamic Worker",
     );
     expect(payload.result.structuredContent.result).toMatchObject({
-      topService: "orders-api",
-      regionCount: 3,
+      plan: "pro",
+      totalUsd: 4338.74,
+      totalInr: 370962.27,
     });
   });
 
@@ -157,7 +168,7 @@ describe("Cloudflare Dynamic Worker Sandbox (workerd + LOADER)", () => {
     const subcallFlood = await callCodeTool(`
       async () => {
         for (let i = 0; i < 25; i++) {
-          await codemode.sample_region_metrics({});
+          await codemode.calc_fx_rates({});
         }
         return "done";
       }

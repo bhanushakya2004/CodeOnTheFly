@@ -32,6 +32,17 @@ export function createEventRenderer(
       streams.stderr(`[step ${event.step}] -> ${event.node}\n`);
     } else if (event.type === "node.completed") {
       streams.stderr(`[step ${event.step}] <- ${event.node} (${event.durationMs}ms)\n`);
+    } else if (event.type === "model.requested") {
+      streams.stderr(
+        `[bedrock] calling ${event.modelId} (${event.awsRegion}, tools=${event.toolsCount})\n`,
+      );
+    } else if (event.type === "model.completed") {
+      if (event.thinkingText) {
+        streams.stderr(`[bedrock:thinking]\n${event.thinkingText}\n`);
+      }
+      if (event.assistantText) {
+        streams.stderr(`[bedrock:thought] ${event.assistantText}\n`);
+      }
     } else if (event.type === "code.generated") {
       streams.stderr(
         `\n--- Generated JS (${event.artifactId}, ${event.sizeBytes} bytes, tools=[${event.toolsReferenced.join(", ")}]) ---\n${event.code}\n---\n`,

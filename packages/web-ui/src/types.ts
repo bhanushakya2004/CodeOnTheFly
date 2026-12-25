@@ -1,9 +1,10 @@
 export interface RuntimeConfigInfo {
   modelProvider: string;
   modelId: string;
-  litellmBaseUrl: string;
+  awsRegion: string;
   defaultVariant: string;
   codemodeWorkerUrl: string;
+  availableModels?: string[];
 }
 
 export interface ConversationItem {
@@ -40,6 +41,17 @@ export interface ExecutionView {
   subcalls: number;
   errorMessage: string | null;
   logs?: string;
+}
+
+export interface ModelTurnView {
+  turn: number;
+  modelId: string;
+  awsRegion: string;
+  status: "calling" | "done" | "error";
+  thinkingText?: string;
+  assistantText?: string;
+  toolCalls?: string[];
+  usage?: TokenUsageView;
 }
 
 export interface NodeStepState {

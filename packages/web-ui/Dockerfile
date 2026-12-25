@@ -14,6 +14,7 @@ COPY packages/codemode-worker/package.json ./packages/codemode-worker/
 RUN npm ci
 
 COPY packages/web-ui/src ./packages/web-ui/src
+COPY packages/web-ui/public ./packages/web-ui/public
 
 RUN npm --workspace=packages/web-ui run build
 

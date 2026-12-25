@@ -32,10 +32,25 @@ export type HarnessEvent =
       readonly durationMs: number;
     }
   | {
+      readonly type: "capabilities.discovered";
+      readonly runId: string;
+      readonly declarationHash: string;
+      readonly upstreamTools: readonly string[];
+      readonly codeToolDescription: string;
+    }
+  | {
       readonly type: "model.fable_warning";
       readonly runId: string;
       readonly modelId: string;
       readonly message: string;
+    }
+  | {
+      readonly type: "model.requested";
+      readonly runId: string;
+      readonly modelId: string;
+      readonly awsRegion: string;
+      readonly toolsCount: number;
+      readonly messageCount: number;
     }
   | {
       readonly type: "model.completed";
@@ -43,6 +58,9 @@ export type HarnessEvent =
       readonly modelId: string;
       readonly usage: TokenUsage;
       readonly stopReason: string | undefined;
+      readonly thinkingText?: string;
+      readonly assistantText?: string;
+      readonly toolCalls?: readonly string[];
     }
   | {
       readonly type: "code.generated";
@@ -73,6 +91,7 @@ export type HarnessEvent =
       readonly artifactId: string;
       readonly status: ExecutionStatus;
       readonly durationMs: number;
+      readonly subcalls: number;
       readonly resultBytes: number;
       readonly truncated: boolean;
       readonly logs: string;

@@ -14,7 +14,7 @@ describe("domain contracts and IDs", () => {
   it("validates uniform Gateway Envelope payloads", () => {
     const parsed = EnvelopeSchema.parse({
       ok: true,
-      data: [{ service: "orders-api", count: 12 }],
+      data: [{ plan_id: "pro", base_monthly_usd_per_seat: 39 }],
       row_count: 1,
       truncated: false,
       next_cursor: null,

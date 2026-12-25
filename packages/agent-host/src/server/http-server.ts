@@ -11,14 +11,6 @@ import { z } from "zod";
 import { loadDotEnvIfPresent } from "../cli/dotenv.js";
 import { type AgentHarness, type AgentHarnessOptions, createAgentHarness } from "../graph/harness.js";
 
-const RunRequestBodySchema = z.object({
-  prompt: z.string().trim().min(1).max(16_000),
-  conversationId: z.string().trim().min(1).optional(),
-  modelId: z.string().trim().min(1).optional(),
-  variant: VariantSchema.optional(),
-  stream: z.boolean().optional(),
-});
-
 export interface ApiServerHandle {
   readonly port: number;
   readonly url: string;
@@ -125,14 +117,47 @@ export async function startApiServer(options?: {
         return;
       }
 
+const RunRequestBodySchema = z.object({
+  prompt: z.string().trim().min(1).max(16_000),
+  conversationId: z.string().trim().min(1).optional(),
+  modelId: z.string().trim().min(1).optional(),
+  variant: VariantSchema.optional(),
+  stream: z.boolean().optional(),
+});
+
       if (req.method === "GET" && url.pathname === "/api/config") {
         sendJson(res, 200, {
           modelProvider: config.model.provider,
           modelId: config.model.modelId,
-          litellmBaseUrl: config.model.baseUrl,
+          awsRegion: config.model.awsRegion,
           defaultVariant: config.runtime.defaultVariant,
           codemodeWorkerUrl: config.mcp.codemodeWorkerUrl,
+          availableModels: [config.model.modelId],
         });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/capabilities") {
+        try {
+          const discovered = await harness.discoverCapabilities(
+            url.searchParams.get("refresh") === "true",
+          );
+          sendJson(res, 200, {
+            ok: true,
+            sandboxRuntime: "cloudflare-workerd-v8-isolate",
+            networkEgress: "blocked (globalOutbound: null)",
+            name: discovered.name,
+            declarationHash: discovered.declarationHash,
+            upstreamTools: discovered.upstreamTools,
+            description: discovered.description,
+          });
+        } catch (capErr) {
+          sendJson(res, 503, {
+            ok: false,
+            sandboxRuntime: "cloudflare-workerd-v8-isolate",
+            error: capErr instanceof Error ? capErr.message : String(capErr),
+          });
+        }
         return;
       }
 

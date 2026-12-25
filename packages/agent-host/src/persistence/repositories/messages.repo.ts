@@ -52,13 +52,13 @@ export class MessagesRepository {
       SELECT id, conversation_id, run_id, role, content, content_redacted, token_estimate, created_at
       FROM messages
       WHERE conversation_id = ?
-      ORDER BY created_at ASC, id ASC
+      ORDER BY created_at ASC, rowid ASC
     `);
     this.listRecentStmt = db.prepare(`
       SELECT id, conversation_id, run_id, role, content, content_redacted, token_estimate, created_at
       FROM messages
       WHERE conversation_id = ?
-      ORDER BY created_at DESC, id DESC
+      ORDER BY created_at DESC, rowid DESC
       LIMIT ?
     `);
   }

@@ -214,9 +214,9 @@ export default {
         types,
         "",
         "Rules:",
-        "- Write plain JavaScript only (no TypeScript annotations).",
+        "- Write plain JavaScript only (no TypeScript annotations) and do deterministic arithmetic inside the worker.",
         "- Always return a compact JSON summary object (check `res.ok` before reading `res.data`).",
-        "- Example: async () => { const s = await codemode.sample_logs_stats({ group_by: ['service'] }); return s; }",
+        "- Example: async () => { const p = await codemode.calc_pricing_plans({ plan_id: 'pro' }); return p.data; }",
       ].join("\n");
 
       const codeTool = {

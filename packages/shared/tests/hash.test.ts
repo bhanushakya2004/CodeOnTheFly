@@ -56,7 +56,7 @@ describe("crypto & hash utilities", () => {
     const token = signRunGrantToken(secret, {
       runId: "01JDRUN",
       variant: "C_codemode",
-      allowedTools: ["sample_logs_stats", "sample_logs_query"],
+      allowedTools: ["calc_pricing_plans", "calc_fx_rates"],
       exp: now + 60_000,
     });
 
@@ -64,7 +64,7 @@ describe("crypto & hash utilities", () => {
     expect(ok.ok).toBe(true);
     if (ok.ok) {
       expect(ok.payload.runId).toBe("01JDRUN");
-      expect(ok.payload.allowedTools).toContain("sample_logs_stats");
+      expect(ok.payload.allowedTools).toContain("calc_pricing_plans");
     }
 
     const wrongSecret = verifyRunGrantToken("wrong-secret", token, now + 1000);

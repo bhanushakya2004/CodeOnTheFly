@@ -1,12 +1,12 @@
+import { ChatBedrockConverse } from "@langchain/aws";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { ChatOpenAI } from "@langchain/openai";
 import type { HarnessConfig, ModelEffort, ModelProvider } from "@codeonthefly/shared";
 import { assertFablePolicyAllowed, type FableEvaluation } from "./fable-policy.js";
 
 export interface ModelMetadata {
   readonly provider: ModelProvider;
   readonly modelId: string;
-  readonly baseUrl: string;
+  readonly awsRegion: string;
   readonly effort: ModelEffort;
   readonly maxTokens: number;
   readonly isFable: boolean;
@@ -20,22 +20,15 @@ export interface CreatedChatModel {
 
 export interface CreateChatModelOptions {
   readonly modelConfig: HarnessConfig["model"];
-  /** Optional model alias override (e.g. from CLI --model or UI selector). */
+  /** Optional model ID override (e.g. from CLI --model or UI selector). */
   readonly modelIdOverride?: string;
   /** Optional injected BaseChatModel test double. */
   readonly customModel?: BaseChatModel;
-  /** Optional run correlation metadata sent to LiteLLM for centralized token/spend tracking. */
-  readonly litellmMetadata?: {
-    readonly runId?: string;
-    readonly traceId?: string;
-    readonly conversationId?: string;
-    readonly tags?: readonly string[];
-  };
 }
 
 /**
- * Provider-neutral Model Factory returning a LangChain BaseChatModel routed through
- * the LiteLLM OpenAI-compatible central proxy gateway.
+ * Provider-neutral Model Factory returning a LangChain BaseChatModel
+ * backed directly by Amazon Bedrock Converse (@langchain/aws).
  */
 export function createChatModel(options: CreateChatModelOptions): CreatedChatModel {
   const effectiveModelId = options.modelIdOverride?.trim() || options.modelConfig.modelId;
@@ -47,7 +40,7 @@ export function createChatModel(options: CreateChatModelOptions): CreatedChatMod
   const metadata: ModelMetadata = {
     provider: options.modelConfig.provider,
     modelId: effectiveModelId,
-    baseUrl: options.modelConfig.baseUrl,
+    awsRegion: options.modelConfig.awsRegion,
     effort: options.modelConfig.effort,
     maxTokens: options.modelConfig.maxTokens,
     isFable: fableEval.isFable,
@@ -63,42 +56,41 @@ export function createChatModel(options: CreateChatModelOptions): CreatedChatMod
     };
   }
 
-  // Force Chat Completions (/v1/chat/completions) instead of Responses API so LiteLLM can
-  // transparently route to Bedrock, Anthropic, OpenAI, or Ollama backends.
-  const litellmModel = new ChatOpenAI({
+  // Prevent empty-string env vars (e.g. from container overrides) from triggering empty bearer-token signing.
+  if (process.env.AWS_BEARER_TOKEN_BEDROCK !== undefined && !process.env.AWS_BEARER_TOKEN_BEDROCK.trim()) {
+    delete process.env.AWS_BEARER_TOKEN_BEDROCK;
+  }
+  if (process.env.AWS_SESSION_TOKEN !== undefined && !process.env.AWS_SESSION_TOKEN.trim()) {
+    delete process.env.AWS_SESSION_TOKEN;
+  }
+
+  const bearerToken = process.env.AWS_BEARER_TOKEN_BEDROCK?.trim();
+  const accessKeyId = process.env.AWS_ACCESS_KEY_ID?.trim();
+  const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY?.trim();
+  const sessionToken = process.env.AWS_SESSION_TOKEN?.trim();
+
+  // Sampling params are omitted for Claude 5.x compatibility and maxRetries is 0
+  // so LangGraph's RetryPolicy governs transient retries deterministically.
+  const bedrockModel = new ChatBedrockConverse({
     model: effectiveModelId,
-    apiKey: options.modelConfig.apiKey,
+    region: options.modelConfig.awsRegion,
     maxTokens: options.modelConfig.maxTokens,
     maxRetries: 0,
-    useResponsesApi: false,
-    configuration: {
-      baseURL: options.modelConfig.baseUrl,
-      maxRetries: 0,
-    },
-    ...(options.litellmMetadata
+    clientOptions: { maxAttempts: 1 },
+    supportsToolChoiceValues: ["auto"],
+    ...(!bearerToken && accessKeyId && secretAccessKey
       ? {
-          modelKwargs: {
-            metadata: {
-              ...(options.litellmMetadata.runId
-                ? { run_id: options.litellmMetadata.runId }
-                : {}),
-              ...(options.litellmMetadata.traceId
-                ? { trace_id: options.litellmMetadata.traceId }
-                : {}),
-              ...(options.litellmMetadata.conversationId
-                ? { conversation_id: options.litellmMetadata.conversationId }
-                : {}),
-              ...(options.litellmMetadata.tags
-                ? { tags: options.litellmMetadata.tags }
-                : {}),
-            },
+          credentials: {
+            accessKeyId,
+            secretAccessKey,
+            ...(sessionToken ? { sessionToken } : {}),
           },
         }
       : {}),
   });
 
   return {
-    model: litellmModel,
+    model: bedrockModel,
     metadata,
   };
 }

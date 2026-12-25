@@ -1,9 +1,9 @@
 import { z } from "zod";
 import {
-  LogsListServicesInputSchema,
-  LogsQueryInputSchema,
-  LogsStatsInputSchema,
-  RegionMetricsInputSchema,
+  CalcCustomerAccountsInputSchema,
+  CalcFxRatesInputSchema,
+  CalcPricingPlansInputSchema,
+  CalcTaxAndPromosInputSchema,
 } from "./sample-tools.js";
 
 export interface GatewayToolDefinition {
@@ -19,31 +19,31 @@ function toJsonSchema(schema: z.ZodType): Record<string, unknown> {
 
 export const GATEWAY_TOOL_CATALOG: readonly GatewayToolDefinition[] = [
   {
-    name: "sample_logs_list_services",
-    title: "List Log Services",
+    name: "calc_pricing_plans",
+    title: "Read SaaS Pricing Plans & Add-ons",
     description:
-      "List available services, total record count, and earliest/latest UTC timestamps in the sample telemetry dataset.",
-    inputSchema: toJsonSchema(LogsListServicesInputSchema),
+      "Return base monthly seat pricing, annual billing discounts, tiered volume slabs, included API call quotas, overage rates, and optional add-ons.",
+    inputSchema: toJsonSchema(CalcPricingPlansInputSchema),
   },
   {
-    name: "sample_logs_stats",
-    title: "Aggregate Log Statistics",
+    name: "calc_tax_and_promos",
+    title: "Read Regional Tax & Promo Coupon Rules",
     description:
-      "Aggregate log counts and average latency grouped by service, level, error_code, or region within a <=72h window. Prefer this pushdown aggregation before fetching raw rows.",
-    inputSchema: toJsonSchema(LogsStatsInputSchema),
+      "Return GST/VAT/Sales Tax percentages by region (US, IN, EU, UK) and coupon code eligibility, caps, and stackability rules.",
+    inputSchema: toJsonSchema(CalcTaxAndPromosInputSchema),
   },
   {
-    name: "sample_logs_query",
-    title: "Query Raw Log Entries",
+    name: "calc_fx_rates",
+    title: "Read Currency Exchange Rates",
     description:
-      "Fetch bounded log lines filtered by time window, service, level, error_code, or substring with cursor pagination.",
-    inputSchema: toJsonSchema(LogsQueryInputSchema),
+      "Return deterministic FX rates relative to USD for converting computed quotes into USD, INR, EUR, or GBP.",
+    inputSchema: toJsonSchema(CalcFxRatesInputSchema),
   },
   {
-    name: "sample_region_metrics",
-    title: "Read Regional Business Metrics",
+    name: "calc_customer_accounts",
+    title: "Query Customer Usage & Subscription Accounts",
     description:
-      "Return regional active store counts, hourly revenue USD, and SLA error-rate targets for joining against service telemetry.",
-    inputSchema: toJsonSchema(RegionMetricsInputSchema),
+      "Fetch customer account billing profiles (plan, seats, billing cycle, region, add-ons, coupon, monthly API calls, credit balance) with cursor pagination.",
+    inputSchema: toJsonSchema(CalcCustomerAccountsInputSchema),
   },
 ];

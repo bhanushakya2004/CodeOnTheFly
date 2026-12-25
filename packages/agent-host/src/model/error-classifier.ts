@@ -122,7 +122,7 @@ export function classifyModelError(error: unknown): ClassifiedError {
       errorClass: "model_transient",
       retryable: true,
       message: safeMessage,
-      hint: "Transient LiteLLM/provider/network error; safe for bounded exponential backoff retry.",
+      hint: "Transient Amazon Bedrock/network error; safe for bounded exponential backoff retry.",
       retryAfterMs: 1000,
       causeName: name,
     };
@@ -132,7 +132,7 @@ export function classifyModelError(error: unknown): ClassifiedError {
     CONFIG_ERROR_NAMES.has(name) ||
     statusCode === 401 ||
     statusCode === 403 ||
-    /invalid api key|incorrect api key|unauthorized|expired token|access denied|could not load credentials/i.test(
+    /invalid api key|incorrect api key|unauthorized|expired token|access denied|not authorized|could not load credentials/i.test(
       safeMessage,
     )
   ) {
@@ -140,7 +140,7 @@ export function classifyModelError(error: unknown): ClassifiedError {
       errorClass: "config_error",
       retryable: false,
       message: safeMessage,
-      hint: "Check LITELLM_BASE_URL, LITELLM_API_KEY, LITELLM_MODEL, and upstream provider keys.",
+      hint: "Verify AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, MODEL_ID, and IAM bedrock:InvokeModel permissions.",
       causeName: name,
     };
   }
@@ -149,13 +149,13 @@ export function classifyModelError(error: unknown): ClassifiedError {
     name === "BadRequestError" ||
     name === "ValidationException" ||
     statusCode === 400 ||
-    /validation|tool_choice|malformed|unknown model/i.test(safeMessage)
+    /validation|tool_choice|malformed|unknown model|model identifier is invalid/i.test(safeMessage)
   ) {
     return {
       errorClass: "model_malformed",
       retryable: false,
       message: safeMessage,
-      hint: "Verify LITELLM_MODEL alias in litellm_config.yaml and request schema.",
+      hint: "Verify MODEL_ID (or inference profile ID) and AWS_REGION support for this Bedrock model.",
       causeName: name,
     };
   }

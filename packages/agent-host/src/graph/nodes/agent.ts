@@ -18,10 +18,59 @@ function windowConversationMessages(messages: readonly BaseMessage[]): BaseMessa
   return messages.slice(-MAX_CONTEXT_MESSAGES);
 }
 
+/** Extracts visible thinking/reasoning blocks and assistant narration text from an AIMessage. */
+function extractReasoningAndText(message: AIMessage): {
+  thinkingText: string;
+  assistantText: string;
+} {
+  const thinkingParts: string[] = [];
+  const textParts: string[] = [];
+
+  if (typeof message.content === "string") {
+    if (message.content.trim()) {
+      textParts.push(message.content.trim());
+    }
+  } else if (Array.isArray(message.content)) {
+    for (const block of message.content) {
+      if (typeof block !== "object" || block === null) continue;
+      const b = block as Record<string, unknown>;
+      if (b.type === "thinking" && typeof b.thinking === "string" && b.thinking.trim()) {
+        thinkingParts.push(b.thinking.trim());
+      } else if (b.type === "reasoning" && typeof b.reasoning === "string" && b.reasoning.trim()) {
+        thinkingParts.push(b.reasoning.trim());
+      } else if (b.type === "reasoning" && (b.signature || b.redactedContent)) {
+        thinkingParts.push(
+          "Provider-encrypted reasoning trace attached (reasoning block executed internally).",
+        );
+      } else if (
+        b.type === "reasoning_content" &&
+        typeof b.reasoningText === "object" &&
+        b.reasoningText !== null &&
+        typeof (b.reasoningText as { text?: unknown }).text === "string"
+      ) {
+        const t = (b.reasoningText as { text: string }).text.trim();
+        if (t) thinkingParts.push(t);
+      } else if (b.type === "text" && typeof b.text === "string" && b.text.trim()) {
+        textParts.push(b.text.trim());
+      }
+    }
+  }
+
+  const akReasoning = message.additional_kwargs?.reasoning_content;
+  if (typeof akReasoning === "string" && akReasoning.trim()) {
+    thinkingParts.push(akReasoning.trim());
+  }
+
+  return {
+    thinkingText: thinkingParts.join("\n\n"),
+    assistantText: textParts.join("\n\n"),
+  };
+}
+
 /**
  * Agent node:
  * Enforces model-call & wall-clock budgets, optionally binds the `codemode_code` tool,
- * invokes the configured LiteLLM / BaseChatModel, and classifies errors or stop reasons.
+ * invokes Amazon Bedrock via ChatBedrockConverse, and streams thinking/usage events.
  */
 export function createAgentNode(deps: GraphDependencies) {
   return async (state: HarnessGraphState): Promise<HarnessGraphUpdate> => {
@@ -70,13 +119,16 @@ export function createAgentNode(deps: GraphDependencies) {
         ...windowConversationMessages(state.messages),
       ];
 
+      const toolsCount = codeToolDesc !== null ? 1 : 0;
+
       logger.info(
         "model.request",
         {
           model: modelMetadata.modelId,
+          aws_region: modelMetadata.awsRegion,
           effort: modelMetadata.effort,
           max_tokens: modelMetadata.maxTokens,
-          tools_count: codeToolDesc !== null ? 1 : 0,
+          tools_count: toolsCount,
           message_count: promptMessages.length,
         },
         {
@@ -86,6 +138,15 @@ export function createAgentNode(deps: GraphDependencies) {
           step: 4,
         },
       );
+
+      deps.emitEvent({
+        type: "model.requested",
+        runId: req.runId,
+        modelId: modelMetadata.modelId,
+        awsRegion: modelMetadata.awsRegion,
+        toolsCount,
+        messageCount: promptMessages.length,
+      });
 
       const startedAt = performance.now();
       let response: AIMessage;
@@ -152,7 +213,7 @@ export function createAgentNode(deps: GraphDependencies) {
           errors: classified,
           final: {
             status: "failed",
-            answer: `Model call failed (${classified.errorClass}): ${classified.message}`,
+            answer: `Bedrock call failed (${classified.errorClass}): ${classified.message}${classified.hint ? `\n\nHint: ${classified.hint}` : ""}`,
             errorClass: classified.errorClass,
           },
         };
@@ -161,6 +222,8 @@ export function createAgentNode(deps: GraphDependencies) {
       const latencyMs = Math.round(performance.now() - startedAt);
       const usage = extractTokenUsage(response.usage_metadata, response.response_metadata);
       const stopReason = extractStopReason(response.response_metadata);
+      const { thinkingText, assistantText } = extractReasoningAndText(response);
+      const toolCalls = (response.tool_calls ?? []).map((t) => t.name);
 
       logger.info(
         "model.response",
@@ -172,7 +235,7 @@ export function createAgentNode(deps: GraphDependencies) {
           cache_read_tokens: usage.cacheReadTokens,
           cache_write_tokens: usage.cacheWriteTokens,
           stop_reason: stopReason ?? "stop",
-          tool_calls: (response.tool_calls ?? []).map((t) => t.name),
+          tool_calls: toolCalls,
         },
         {
           trace_id: req.traceId,
@@ -188,6 +251,9 @@ export function createAgentNode(deps: GraphDependencies) {
         modelId: modelMetadata.modelId,
         usage,
         stopReason,
+        ...(thinkingText ? { thinkingText } : {}),
+        ...(assistantText ? { assistantText } : {}),
+        toolCalls,
       });
 
       const stopError = classifyStopReason(stopReason);

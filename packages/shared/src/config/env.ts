@@ -18,14 +18,12 @@ const DEV_GATEWAY_HOST_TOKEN = "dev-host-gateway-token";
 const DEV_GATEWAY_WORKER_TOKEN = "dev-worker-gateway-token";
 const DEV_GATEWAY_GRANT_SECRET = "dev-grant-signing-secret";
 const DEV_CODEMODE_WORKER_TOKEN = "dev-host-worker-token";
-const DEV_LITELLM_API_KEY = "sk-litellm-local-dev";
 
 const EnvInputSchema = z.object({
-  MODEL_PROVIDER: ModelProviderSchema.default("litellm"),
-  LITELLM_BASE_URL: z.string().url().default("http://127.0.0.1:4000/v1"),
-  LITELLM_API_KEY: z.string().trim().min(1).default(DEV_LITELLM_API_KEY),
-  LITELLM_MODEL: z.string().trim().min(1).optional(),
+  MODEL_PROVIDER: ModelProviderSchema.default("bedrock-converse"),
   MODEL_ID: z.string().trim().min(1).optional(),
+  BEDROCK_MODEL_ID: z.string().trim().min(1).optional(),
+  AWS_REGION: z.string().trim().min(1).default("us-east-1"),
   MODEL_EFFORT: ModelEffortSchema.default("medium"),
   MODEL_MAX_TOKENS: z.coerce.number().int().min(1).max(200_000).default(16_000),
   ALLOW_FABLE_MODELS: BooleanStringSchema.default(true),
@@ -58,15 +56,14 @@ const EnvInputSchema = z.object({
     .string()
     .trim()
     .default("http://localhost:5173,http://127.0.0.1:5173"),
-  RUN_LIVE_LITELLM_TESTS: BooleanStringSchema.default(false),
+  RUN_LIVE_BEDROCK_TESTS: BooleanStringSchema.default(false),
 });
 
 export interface HarnessConfig {
   readonly model: {
     readonly provider: z.infer<typeof ModelProviderSchema>;
-    readonly baseUrl: string;
-    readonly apiKey: string;
     readonly modelId: string;
+    readonly awsRegion: string;
     readonly effort: z.infer<typeof ModelEffortSchema>;
     readonly maxTokens: number;
     readonly allowFableModels: boolean;
@@ -86,7 +83,7 @@ export interface HarnessConfig {
     readonly maxCorrections: number;
     readonly maxWallTimeMs: number;
     readonly recursionLimit: number;
-    readonly runLiveLitellmTests: boolean;
+    readonly runLiveBedrockTests: boolean;
   };
   readonly mcp: {
     readonly gatewayPort: number;
@@ -119,7 +116,6 @@ export function loadConfig(
   }
 
   const data = parsed.data;
-  const effectiveModelId = data.LITELLM_MODEL ?? data.MODEL_ID ?? "codeonthefly-default";
 
   if (data.HARNESS_ENV === "production") {
     const insecureDefaults: string[] = [];
@@ -169,12 +165,14 @@ export function loadConfig(
     .map((o) => o.trim())
     .filter((o) => o.length > 0);
 
+  const effectiveModelId =
+    data.MODEL_ID ?? data.BEDROCK_MODEL_ID ?? "us.anthropic.claude-sonnet-5";
+
   return {
     model: {
       provider: data.MODEL_PROVIDER,
-      baseUrl: data.LITELLM_BASE_URL,
-      apiKey: data.LITELLM_API_KEY,
       modelId: effectiveModelId,
+      awsRegion: data.AWS_REGION,
       effort: data.MODEL_EFFORT,
       maxTokens: data.MODEL_MAX_TOKENS,
       allowFableModels: data.ALLOW_FABLE_MODELS,
@@ -194,7 +192,7 @@ export function loadConfig(
       maxCorrections: data.HARNESS_MAX_CORRECTIONS,
       maxWallTimeMs: data.HARNESS_MAX_WALL_TIME_MS,
       recursionLimit: data.HARNESS_RECURSION_LIMIT,
-      runLiveLitellmTests: data.RUN_LIVE_LITELLM_TESTS,
+      runLiveBedrockTests: data.RUN_LIVE_BEDROCK_TESTS,
     },
     mcp: {
       gatewayPort: data.GATEWAY_PORT,

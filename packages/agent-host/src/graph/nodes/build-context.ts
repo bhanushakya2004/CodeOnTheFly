@@ -18,9 +18,9 @@ const BASE_SYSTEM_PROMPT = [
 const CODEMODE_SYSTEM_SUFFIX = [
   "Code Mode Execution Rules:",
   "- You have access to the `codemode_code` tool executing inside an isolated Cloudflare Dynamic Worker (V8 isolate with no network or filesystem).",
-  "- Write a plain JavaScript async arrow function (`async () => { ... }`) using `codemode.*` capability stubs.",
-  "- Prefer source-side aggregation (e.g., `codemode.sample_logs_stats`) before pulling raw log rows.",
-  "- Always check `res.ok` before accessing `res.data`, and return a compact JSON summary object.",
+  "- Write a plain JavaScript async arrow function (`async () => { ... }`) using `codemode.*` capability stubs for exact calculations and multi-step rule logic.",
+  "- Fetch rule tables or filtered subsets in parallel (`Promise.all`) inside the Dynamic Worker isolate instead of doing mental arithmetic in text.",
+  "- Always check `res.ok` before accessing `res.data`, log intermediate steps cleanly with `console.log`, and return a compact JSON summary object.",
 ].join("\n");
 
 /** Builds the deterministic system prompt prefix. */

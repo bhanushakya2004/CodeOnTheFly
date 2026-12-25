@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 import { stripCodeFences, validateGeneratedCode } from "../../src/code/validator.js";
 
 describe("validateGeneratedCode", () => {
-  const allowed = ["sample_logs_stats", "sample_logs_query", "sample_region_metrics"];
+  const allowed = ["calc_pricing_plans", "calc_tax_and_promos", "calc_fx_rates", "calc_customer_accounts"];
 
   it("strips Markdown fences and accepts valid Code Mode async arrow functions", () => {
     const raw = [
       "```javascript",
       "async () => {",
-      '  const stats = await codemode.sample_logs_stats({ group_by: ["service"] });',
-      "  return stats;",
+      '  const plans = await codemode.calc_pricing_plans({ plan_id: "pro" });',
+      "  return plans;",
       "}",
       "```",
     ].join("\n");
@@ -17,7 +17,7 @@ describe("validateGeneratedCode", () => {
     expect(stripCodeFences(raw)).toMatch(/^async \(\) =>/);
     const result = validateGeneratedCode(raw, allowed);
     expect(result.passed).toBe(true);
-    expect(result.toolsReferenced).toEqual(["sample_logs_stats"]);
+    expect(result.toolsReferenced).toEqual(["calc_pricing_plans"]);
     expect(result.estimatedSubcalls).toBe(1);
     expect(result.findings).toHaveLength(0);
   });
@@ -47,7 +47,7 @@ describe("validateGeneratedCode", () => {
   });
 
   it("rejects code exceeding MAX_STATIC_SUBCALL_ESTIMATE or 32KB size cap", () => {
-    const manyCalls = `async () => {\n${"  await codemode.sample_logs_stats({});\n".repeat(25)}}`;
+    const manyCalls = `async () => {\n${"  await codemode.calc_pricing_plans({});\n".repeat(25)}}`;
     const res = validateGeneratedCode(manyCalls, allowed);
     expect(res.passed).toBe(false);
     expect(res.findings.some((f) => f.ruleId === "subcall-estimate-limit")).toBe(true);

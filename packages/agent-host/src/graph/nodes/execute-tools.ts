@@ -122,6 +122,9 @@ export function createExecuteToolsNode(deps: GraphDependencies) {
       const preview = outcome.ok
         ? redactText(serializedResult, 512).text
         : null;
+      const livePreview = outcome.ok
+        ? redactText(serializedResult, 2048).text
+        : "";
 
       deps.repos.executions.record({
         id: executionId,
@@ -147,10 +150,11 @@ export function createExecuteToolsNode(deps: GraphDependencies) {
         artifactId: pending.artifactId,
         status,
         durationMs: outcome.durationMs,
+        subcalls: outcome.subcalls,
         resultBytes,
         truncated: outcome.truncated,
         logs: outcome.logs,
-        resultPreview: preview ?? "",
+        resultPreview: livePreview,
         ...(outcome.error !== undefined ? { errorMessage: outcome.error } : {}),
       });
 

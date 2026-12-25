@@ -8,6 +8,15 @@ import type {
 } from "../contracts/domain.js";
 import type { ClassifiedError } from "../contracts/errors.js";
 
+export interface SubcallTraceEntry {
+  readonly index: number;
+  readonly tool: string;
+  readonly durationMs: number;
+  readonly ok: boolean;
+  readonly rows?: number;
+  readonly error?: string;
+}
+
 export type HarnessEvent =
   | {
       readonly type: "run.started";
@@ -92,6 +101,7 @@ export type HarnessEvent =
       readonly status: ExecutionStatus;
       readonly durationMs: number;
       readonly subcalls: number;
+      readonly subcallTrace?: readonly SubcallTraceEntry[];
       readonly resultBytes: number;
       readonly truncated: boolean;
       readonly logs: string;

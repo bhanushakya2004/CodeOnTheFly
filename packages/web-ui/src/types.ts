@@ -30,6 +30,15 @@ export interface CodeArtifactView {
   validationFindings: Array<{ ruleId: string; severity: string; message: string }>;
 }
 
+export interface SubcallTraceView {
+  index: number;
+  tool: string;
+  durationMs: number;
+  ok: boolean;
+  rows?: number;
+  error?: string;
+}
+
 export interface ExecutionView {
   id: string;
   artifactId: string;
@@ -39,8 +48,49 @@ export interface ExecutionView {
   resultTruncated: boolean;
   resultPreview: string | null;
   subcalls: number;
+  subcallTrace?: SubcallTraceView[];
   errorMessage: string | null;
   logs?: string;
+  logsPreview?: string;
+}
+
+export interface AuditEventView {
+  seq: number;
+  id: string;
+  ts: string;
+  actor: string;
+  action: string;
+  resource: string;
+  decision: "allow" | "deny" | "n/a";
+  reason: string;
+  runId: string | null;
+  prevHash: string | null;
+  hash: string;
+}
+
+export interface RunSummaryView {
+  id: string;
+  variant: string;
+  modelProvider: string;
+  modelId: string;
+  status: string;
+  startedAt: string;
+  endedAt: string | null;
+  modelCalls: number;
+  toolCalls: number;
+  codeExecutions: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens?: number;
+  cacheReadTokens?: number;
+}
+
+export interface CheckpointView {
+  checkpointId?: string;
+  parentCheckpointId?: string;
+  step?: number;
+  source?: string;
+  messageCount: number;
 }
 
 export interface ModelTurnView {

@@ -1,4 +1,4 @@
-import { sha256Hex } from "@codeonthefly/shared";
+import { sha256Hex, type SubcallTraceEntry } from "@codeonthefly/shared";
 
 export interface DiscoveredCodeTool {
   readonly name: string;
@@ -20,6 +20,7 @@ export interface CodeExecutionOutcome {
   readonly result: unknown;
   readonly logs: string;
   readonly subcalls: number;
+  readonly subcallTrace?: readonly SubcallTraceEntry[];
   readonly durationMs: number;
   readonly truncated: boolean;
   readonly error?: string;
@@ -47,6 +48,7 @@ interface JsonRpcCallResponse {
       result?: unknown;
       logs?: string;
       subcalls?: number;
+      subcallTrace?: SubcallTraceEntry[];
       durationMs?: number;
       truncated?: boolean;
       error?: string;
@@ -178,6 +180,7 @@ export class HttpCodeModeClient implements CodeModeExecutorClient {
         result: sc.result ?? null,
         logs: sc.logs ?? "",
         subcalls: sc.subcalls ?? 0,
+        ...(Array.isArray(sc.subcallTrace) ? { subcallTrace: sc.subcallTrace } : {}),
         durationMs: sc.durationMs ?? Date.now() - started,
         truncated: sc.truncated ?? false,
         ...(sc.error !== undefined ? { error: sc.error } : {}),

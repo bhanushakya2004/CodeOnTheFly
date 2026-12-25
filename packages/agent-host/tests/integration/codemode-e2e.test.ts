@@ -189,7 +189,13 @@ describe("CodeOnTheFly E2E MVP: AgentHost + Dynamic Worker + Capability Gateway 
     const histRes = await fetch(`${api.url}/api/conversations/${convId}/history`);
     const histJson = (await histRes.json()) as {
       artifacts: Array<{ validationStatus: string; parentArtifactId: string | null }>;
-      executions: Array<{ status: string; subcalls: number }>;
+      executions: Array<{
+        status: string;
+        subcalls: number;
+        logsPreview: string;
+        subcallTrace: Array<{ tool: string; ok: boolean }>;
+      }>;
+      auditEvents: Array<{ action: string; resource: string; decision: string }>;
       runs: Array<{ status: string; codeExecutions: number; toolCalls: number }>;
     };
 
@@ -201,6 +207,11 @@ describe("CodeOnTheFly E2E MVP: AgentHost + Dynamic Worker + Capability Gateway 
     expect(histJson.executions).toHaveLength(1);
     expect(histJson.executions[0]?.status).toBe("completed");
     expect(histJson.executions[0]?.subcalls).toBe(2);
+    expect(histJson.executions[0]?.subcallTrace).toHaveLength(2);
+    expect(histJson.executions[0]?.logsPreview).toContain(
+      "calculating Pro quote with India GST inside Dynamic Worker",
+    );
+    expect(histJson.auditEvents.length).toBeGreaterThanOrEqual(1);
 
     expect(histJson.runs[0]?.status).toBe("succeeded");
     expect(histJson.runs[0]?.codeExecutions).toBe(1);

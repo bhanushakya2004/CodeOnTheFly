@@ -32,6 +32,31 @@ const MAX_SANDBOX_SUBCALLS = 20;
 const MAX_EXECUTION_TIMEOUT_MS = 30_000;
 const MAX_RESPONSE_CHARS = 24_000;
 
+interface SubcallTraceEntry {
+  readonly index: number;
+  readonly tool: string;
+  readonly durationMs: number;
+  readonly ok: boolean;
+  readonly rows?: number;
+  readonly error?: string;
+}
+
+function logWorkerEvent(
+  event: string,
+  fields: Record<string, unknown>,
+  level: "info" | "error" = "info",
+): void {
+  console.log(
+    JSON.stringify({
+      ts: new Date().toISOString(),
+      service: "codemode-worker",
+      level,
+      event,
+      ...fields,
+    }),
+  );
+}
+
 const DEV_HOST_WORKER_TOKEN = "dev-host-worker-token";
 const DEV_WORKER_GATEWAY_TOKEN = "dev-worker-gateway-token";
 
@@ -288,12 +313,14 @@ export default {
       const traceparent = request.headers.get("traceparent") ?? "";
 
       let subcalls = 0;
+      const subcallTrace: SubcallTraceEntry[] = [];
       const fns: Record<string, (input?: unknown) => Promise<unknown>> = {};
 
       for (const tool of tools) {
         fns[tool.name] = async (input: unknown = {}) => {
           subcalls += 1;
-          if (subcalls > MAX_SANDBOX_SUBCALLS) {
+          const callIndex = subcalls;
+          if (callIndex > MAX_SANDBOX_SUBCALLS) {
             throw new Error(
               `Subcall limit exceeded: maximum ${MAX_SANDBOX_SUBCALLS} codemode.* calls allowed per execution`,
             );
@@ -308,22 +335,87 @@ export default {
           if (executionId) gwHeaders["x-execution-id"] = executionId;
           if (traceparent) gwHeaders["traceparent"] = traceparent;
 
-          const gwRes = await fetch(tokens.gatewayUrl, {
-            method: "POST",
-            headers: gwHeaders,
-            body: JSON.stringify({
-              jsonrpc: "2.0",
-              id: subcalls,
-              method: "tools/call",
-              params: {
-                name: tool.name,
-                arguments: input ?? {},
-              },
-            }),
-          });
+          const rpcStart = Date.now();
+          try {
+            const gwRes = await fetch(tokens.gatewayUrl, {
+              method: "POST",
+              headers: gwHeaders,
+              body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: callIndex,
+                method: "tools/call",
+                params: {
+                  name: tool.name,
+                  arguments: input ?? {},
+                },
+              }),
+            });
 
-          const payload = await gwRes.json<Parameters<typeof unwrapMcpPayload>[0]>();
-          return unwrapMcpPayload(payload);
+            const payload = await gwRes.json<Parameters<typeof unwrapMcpPayload>[0]>();
+            const unwrapped = unwrapMcpPayload(payload);
+            const rpcDurationMs = Date.now() - rpcStart;
+            const envObj =
+              typeof unwrapped === "object" && unwrapped !== null
+                ? (unwrapped as {
+                    ok?: unknown;
+                    row_count?: unknown;
+                    error?: { message?: unknown };
+                  })
+                : null;
+            const rpcOk = envObj && typeof envObj.ok === "boolean" ? envObj.ok : gwRes.ok;
+            const rows =
+              envObj && typeof envObj.row_count === "number" ? envObj.row_count : undefined;
+            const rpcErrMsg =
+              !rpcOk && envObj?.error && typeof envObj.error.message === "string"
+                ? envObj.error.message
+                : undefined;
+
+            subcallTrace.push({
+              index: callIndex,
+              tool: tool.name,
+              durationMs: rpcDurationMs,
+              ok: rpcOk,
+              ...(rows !== undefined ? { rows } : {}),
+              ...(rpcErrMsg !== undefined ? { error: rpcErrMsg } : {}),
+            });
+
+            logWorkerEvent("codemode_worker.rpc", {
+              run_id: runId || undefined,
+              execution_id: executionId || undefined,
+              subcall: callIndex,
+              tool: tool.name,
+              duration_ms: rpcDurationMs,
+              ok: rpcOk,
+              ...(rows !== undefined ? { rows } : {}),
+              ...(rpcErrMsg !== undefined ? { error: rpcErrMsg } : {}),
+            });
+
+            return unwrapped;
+          } catch (rpcErr) {
+            const rpcDurationMs = Date.now() - rpcStart;
+            const message = rpcErr instanceof Error ? rpcErr.message : String(rpcErr);
+            subcallTrace.push({
+              index: callIndex,
+              tool: tool.name,
+              durationMs: rpcDurationMs,
+              ok: false,
+              error: message,
+            });
+            logWorkerEvent(
+              "codemode_worker.rpc",
+              {
+                run_id: runId || undefined,
+                execution_id: executionId || undefined,
+                subcall: callIndex,
+                tool: tool.name,
+                duration_ms: rpcDurationMs,
+                ok: false,
+                error: message,
+              },
+              "error",
+            );
+            throw rpcErr;
+          }
         };
       }
 
@@ -332,6 +424,13 @@ export default {
         loader: env.LOADER,
         timeout: MAX_EXECUTION_TIMEOUT_MS,
         globalOutbound: null,
+      });
+
+      logWorkerEvent("codemode_worker.isolate.started", {
+        run_id: runId || undefined,
+        execution_id: executionId || undefined,
+        code_bytes: code.length,
+        tools_bound: tools.length,
       });
 
       const startedAt = Date.now();
@@ -343,11 +442,25 @@ export default {
         rawLogs.length > 4000 ? `${rawLogs.slice(0, 4000)}\n...[truncated]` : rawLogs;
 
       if (execResult.error) {
+        logWorkerEvent(
+          "codemode_worker.isolate.failed",
+          {
+            run_id: runId || undefined,
+            execution_id: executionId || undefined,
+            duration_ms: durationMs,
+            subcalls,
+            logs_bytes: truncatedLogs.length,
+            error: execResult.error,
+          },
+          "error",
+        );
+
         const structuredError = {
           ok: false,
           error: execResult.error,
           logs: truncatedLogs,
           subcalls,
+          subcallTrace,
           durationMs,
           truncated: false,
         };
@@ -374,11 +487,22 @@ export default {
       const boundedJson = JSON.stringify(truncatedResult, null, 2) ?? "null";
       const wasTruncated = rawJson.length > MAX_RESPONSE_CHARS;
 
+      logWorkerEvent("codemode_worker.isolate.completed", {
+        run_id: runId || undefined,
+        execution_id: executionId || undefined,
+        duration_ms: durationMs,
+        subcalls,
+        logs_bytes: truncatedLogs.length,
+        result_bytes: boundedJson.length,
+        truncated: wasTruncated,
+      });
+
       const structuredOk = {
         ok: true,
         result: truncatedResult,
         logs: truncatedLogs,
         subcalls,
+        subcallTrace,
         durationMs,
         truncated: wasTruncated,
       };

@@ -6,6 +6,7 @@ import {
   ExecutionStatusSchema,
   newId,
   redactText,
+  type SubcallTraceEntry,
 } from "@codeonthefly/shared";
 
 export interface ExecutionRecord {
@@ -23,6 +24,8 @@ export interface ExecutionRecord {
   readonly errorClass: ErrorClass | null;
   readonly errorMessage: string | null;
   readonly subcalls: number;
+  readonly subcallTrace: readonly SubcallTraceEntry[];
+  readonly logsPreview: string;
   readonly createdAt: string;
 }
 
@@ -41,6 +44,8 @@ interface ExecutionRow {
   error_class: string | null;
   error_message: string | null;
   subcalls: number;
+  subcall_trace_json?: string;
+  logs_preview?: string;
   created_at: string;
 }
 
@@ -54,11 +59,11 @@ export class ExecutionsRepository {
       INSERT INTO executions (
         id, artifact_id, run_id, executor, status, duration_ms, sandbox_duration_ms,
         result_bytes, result_truncated, result_preview, logs_bytes,
-        error_class, error_message, subcalls, created_at
+        error_class, error_message, subcalls, subcall_trace_json, logs_preview, created_at
       ) VALUES (
         @id, @artifact_id, @run_id, @executor, @status, @duration_ms, @sandbox_duration_ms,
         @result_bytes, @result_truncated, @result_preview, @logs_bytes,
-        @error_class, @error_message, @subcalls, @created_at
+        @error_class, @error_message, @subcalls, @subcall_trace_json, @logs_preview, @created_at
       )
     `);
     this.findByIdStmt = db.prepare("SELECT * FROM executions WHERE id = ?");
@@ -82,6 +87,8 @@ export class ExecutionsRepository {
     errorClass?: ErrorClass | null;
     errorMessage?: string | null;
     subcalls?: number;
+    subcallTrace?: readonly SubcallTraceEntry[];
+    logsPreview?: string;
   }): ExecutionRecord {
     const id = input.id ?? newId();
     const createdAt = new Date().toISOString();
@@ -93,6 +100,11 @@ export class ExecutionsRepository {
       input.errorMessage !== undefined && input.errorMessage !== null
         ? redactText(input.errorMessage, 1024).text
         : null;
+    const safeLogs =
+      input.logsPreview !== undefined && input.logsPreview.length > 0
+        ? redactText(input.logsPreview, 2048).text
+        : "";
+    const safeTraceJson = JSON.stringify(input.subcallTrace ?? []);
 
     this.insertStmt.run({
       id,
@@ -109,6 +121,8 @@ export class ExecutionsRepository {
       error_class: input.errorClass ?? null,
       error_message: safeError,
       subcalls: input.subcalls ?? 0,
+      subcall_trace_json: safeTraceJson,
+      logs_preview: safeLogs,
       created_at: createdAt,
     });
 
@@ -141,7 +155,19 @@ export class ExecutionsRepository {
       errorClass: row.error_class ? ErrorClassSchema.parse(row.error_class) : null,
       errorMessage: row.error_message,
       subcalls: row.subcalls,
+      subcallTrace: parseSubcallTrace(row.subcall_trace_json),
+      logsPreview: row.logs_preview ?? "",
       createdAt: row.created_at,
     };
+  }
+}
+
+function parseSubcallTrace(raw: string | undefined): SubcallTraceEntry[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as SubcallTraceEntry[]) : [];
+  } catch {
+    return [];
   }
 }

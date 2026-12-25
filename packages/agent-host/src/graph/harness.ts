@@ -21,6 +21,7 @@ import { ZERO_TOKEN_USAGE } from "../model/usage.js";
 import {
   ArtifactsRepository,
   AuditRepository,
+  type AuditEventRecord,
   type AuditVerificationResult,
   type CheckpointerHandle,
   type CodeArtifactRecord,
@@ -89,6 +90,7 @@ export interface ConversationHistoryView {
   readonly runs: RunRecord[];
   readonly artifacts: CodeArtifactRecord[];
   readonly executions: ExecutionRecord[];
+  readonly auditEvents: AuditEventRecord[];
   readonly checkpoints: CheckpointSummary[];
 }
 
@@ -319,6 +321,7 @@ export class AgentHarness {
     const runs = this.repos.runs.listByConversation(conversationId);
     const artifacts = runs.flatMap((r) => this.repos.artifacts.listByRun(r.id));
     const executions = runs.flatMap((r) => this.repos.executions.listByRun(r.id));
+    const auditEvents = runs.flatMap((r) => this.repos.audit.listByRun(r.id));
     const checkpoints = await this.getCheckpointHistory(conversationId);
 
     return {
@@ -327,6 +330,7 @@ export class AgentHarness {
       runs,
       artifacts,
       executions,
+      auditEvents,
       checkpoints,
     };
   }

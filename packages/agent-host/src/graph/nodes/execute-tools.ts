@@ -141,6 +141,8 @@ export function createExecuteToolsNode(deps: GraphDependencies) {
         errorClass,
         errorMessage: outcome.error ?? null,
         subcalls: outcome.subcalls,
+        subcallTrace: outcome.subcallTrace ?? [],
+        logsPreview: outcome.logs,
       });
 
       deps.emitEvent({
@@ -151,6 +153,7 @@ export function createExecuteToolsNode(deps: GraphDependencies) {
         status,
         durationMs: outcome.durationMs,
         subcalls: outcome.subcalls,
+        ...(outcome.subcallTrace !== undefined ? { subcallTrace: outcome.subcallTrace } : {}),
         resultBytes,
         truncated: outcome.truncated,
         logs: outcome.logs,

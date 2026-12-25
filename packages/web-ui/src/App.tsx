@@ -1,108 +1,80 @@
 import { Fragment, type ReactNode, useEffect, useState } from "react";
 import {
-  Activity,
-  Brain,
-  Check,
+  ArrowRight,
   Code2,
-  Copy,
   Eye,
   EyeOff,
-  Lock,
+  History,
+  PanelLeftClose,
   Play,
   Plus,
-  ShieldCheck,
-  Terminal,
 } from "lucide-react";
 import { DynamicWorkerLogo } from "./components/BrandLogo";
+import {
+  BedrockModelCard,
+  CodeArtifactsCard,
+  DynamicWorkerSpotlight,
+  GatewayInspectorCard,
+  LangGraphHostCard,
+  VerifiedResultCard,
+} from "./components/StageInspectors";
 import { type FlowNodeKey, type NodeVisualState, WorkflowGraph } from "./components/WorkflowGraph";
 import type {
+  AuditEventView,
   ChatMessageItem,
+  CheckpointView,
   CodeArtifactView,
   ConversationItem,
   ExecutionView,
   ModelTurnView,
   NodeStepState,
+  RunSummaryView,
   RuntimeConfigInfo,
+  SubcallTraceView,
   TokenUsageView,
 } from "./types";
 
 interface ScenarioChip {
   readonly badge: string;
   readonly label: string;
+  readonly whyCodeMode: string;
   readonly prompt: string;
 }
 
 const SCENARIOS: readonly ScenarioChip[] = [
   {
-    badge: "Quote + GST",
-    label: "140 Pro seats (India / INR)",
+    badge: "240-Account Audit",
+    label: "Aggregate all 240 customers by region",
+    whyCodeMode:
+      "Paginates 240 customer accounts via cursor inside V8 instead of flooding LLM context.",
     prompt:
-      "Quote 140 Pro seats billed annually with STARTUP20 and audit_logs in India (INR). Show volume + coupon discounts, 18% GST, and effective monthly price per seat.",
+      "Using cursor pagination with calc_customer_accounts({ limit: 100 }) inside the Dynamic Worker, fetch ALL customer accounts, calculate each account's net monthly bill in USD (volume slab, annual discount, coupon rules, addons, API overages, regional tax, and credits), group total net revenue and seat counts by region (US, IN, EU, UK), rank the top 3 highest-bill accounts, and log progress with console.log.",
   },
   {
-    badge: "Multi-Account",
-    label: "Compare 3 customer bills",
+    badge: "Fleet Optimizer",
+    label: "IN + EU Pro to Enterprise migration sweep",
+    whyCodeMode:
+      "Simulates Enterprise annual pricing across dozens of Pro accounts and ranks dollar savings.",
     prompt:
-      "Compare monthly bills across acme_corp, nova_labs, and fin_pulse in USD and INR including API overages, tax rules, and prepaid credits.",
+      "Inspect all IN and EU customer accounts currently on the pro plan using calc_customer_accounts. Inside the Dynamic Worker, compare each customer's current monthly USD bill against switching to enterprise annual (keeping same seats, addons, and monthly_api_calls), and return how many accounts save money plus the top 5 highest savings.",
   },
   {
-    badge: "Break-Even",
-    label: "Pro vs Enterprise sweep",
+    badge: "Quote + Break-Even",
+    label: "140 Pro India INR + Enterprise break-even",
+    whyCodeMode:
+      "Combines 11M API overages, GST, INR FX conversion, and a 100-300 seat break-even loop.",
     prompt:
-      "At what exact seat count does Enterprise annual become cheaper than Pro annual? Compute a break-even sweep inside the Dynamic Worker.",
+      "Quote 140 Pro seats billed annually with STARTUP20 and audit_logs in India (INR) assuming 11M monthly API calls (include overage charges, 18% GST, and effective monthly INR per seat). In the same Dynamic Worker run, compute the exact minimum seat count (100-300) where Enterprise annual becomes cheaper than Pro annual at 11M API calls.",
+  },
+  {
+    badge: "Coupon + FX Matrix",
+    label: "Compare acme_corp, nova_labs & fin_pulse",
+    whyCodeMode:
+      "Resolves coupon eligibility constraints, tax ordering, and USD/INR/EUR rates with console.log trace.",
+    prompt:
+      "Compare exact monthly bills in USD, INR, and EUR for acme_corp, nova_labs, and fin_pulse showing coupon eligibility reasons, API overages, regional tax order, and remaining credits. Log each account computation step with console.log inside the Dynamic Worker.",
   },
 ];
-
-const KEYWORD_RE =
-  /\b(async|await|const|let|var|return|if|else|for|of|in|while|function|new|true|false|null|try|catch)\b/;
-
-function highlightJsLine(line: string) {
-  const tokenRegex =
-    /(\/\/.*$|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|codemode\.[a-zA-Z0-9_]+|\b(?:async|await|const|let|var|return|if|else|for|of|in|while|function|new|true|false|null|try|catch)\b|\b\d+(?:\.\d+)?\b)/g;
-  const parts: Array<{ text: string; cls: string }> = [];
-  let last = 0;
-  for (const m of line.matchAll(tokenRegex)) {
-    const idx = m.index ?? 0;
-    if (idx > last) {
-      parts.push({ text: line.slice(last, idx), cls: "" });
-    }
-    const tok = m[0];
-    let cls = "";
-    if (tok.startsWith("//")) cls = "tok-comment";
-    else if (tok.startsWith('"') || tok.startsWith("'") || tok.startsWith("`")) cls = "tok-str";
-    else if (tok.startsWith("codemode.")) cls = "tok-rpc";
-    else if (KEYWORD_RE.test(tok)) cls = "tok-kw";
-    else if (/^\d/.test(tok)) cls = "tok-num";
-    parts.push({ text: tok, cls });
-    last = idx + tok.length;
-  }
-  if (last < line.length) {
-    parts.push({ text: line.slice(last), cls: "" });
-  }
-  return parts.map((p, idx) =>
-    p.cls ? (
-      <span key={idx} className={p.cls}>
-        {p.text}
-      </span>
-    ) : (
-      <Fragment key={idx}>{p.text}</Fragment>
-    ),
-  );
-}
-
-function CodeViewer({ code }: { code: string }) {
-  const lines = code.split(/\r?\n/);
-  return (
-    <div className="code-frame">
-      {lines.map((line, i) => (
-        <div key={i} className="code-line">
-          <span className="line-num">{i + 1}</span>
-          <span className="line-src">{line ? highlightJsLine(line) : " "}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
 
 function renderInlineMd(text: string) {
   const parts: Array<{ text: string; kind: "text" | "bold" | "code" }> = [];
@@ -224,11 +196,17 @@ function MarkdownView({ content }: { content: string }) {
   return <div className="md-root">{blocks}</div>;
 }
 
-function formatPreviewJson(raw: string): string {
+function formatConvTime(iso: string): string {
   try {
-    return JSON.stringify(JSON.parse(raw), null, 2);
+    const dt = new Date(iso);
+    return dt.toLocaleString(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
   } catch {
-    return raw;
+    return "";
   }
 }
 
@@ -240,12 +218,24 @@ export function App() {
   const [prompt, setPrompt] = useState("");
   const [running, setRunning] = useState(false);
 
+  const [showHistory, setShowHistory] = useState(
+    typeof window !== "undefined" ? window.innerWidth > 1020 : true,
+  );
   const [showBehindScenes, setShowBehindScenes] = useState(false);
   const [selectedFlowNode, setSelectedFlowNode] = useState<FlowNodeKey>("all");
 
   const [steps, setSteps] = useState<NodeStepState[]>([]);
   const [discoveredTools, setDiscoveredTools] = useState<string[]>([]);
   const [modelTurns, setModelTurns] = useState<ModelTurnView[]>([]);
+  const [runs, setRuns] = useState<RunSummaryView[]>([]);
+  const [checkpoints, setCheckpoints] = useState<CheckpointView[]>([]);
+  const [auditEvents, setAuditEvents] = useState<AuditEventView[]>([]);
+  const [auditCheck, setAuditCheck] = useState<{
+    valid: boolean;
+    checkedCount: number;
+    reason?: string;
+  } | null>(null);
+  const [verifyingAudit, setVerifyingAudit] = useState(false);
   const [persistedModelCalls, setPersistedModelCalls] = useState(0);
   const [artifacts, setArtifacts] = useState<CodeArtifactView[]>([]);
   const [executions, setExecutions] = useState<ExecutionView[]>([]);
@@ -267,28 +257,35 @@ export function App() {
     }
   }
 
-  async function loadConversation(convId: string) {
-    setActiveConvId(convId);
+  async function fetchHistoryPayload(convId: string) {
     const res = await fetch(`/api/conversations/${encodeURIComponent(convId)}/history`);
-    if (!res.ok) return;
-    const data = (await res.json()) as {
+    if (!res.ok) return null;
+    return (await res.json()) as {
       messages: ChatMessageItem[];
       artifacts: CodeArtifactView[];
       executions: ExecutionView[];
-      runs?: Array<{
-        modelCalls: number;
-        inputTokens: number;
-        outputTokens: number;
-        totalTokens: number;
-        cacheReadTokens?: number;
-      }>;
+      runs?: RunSummaryView[];
+      checkpoints?: CheckpointView[];
+      auditEvents?: AuditEventView[];
     };
+  }
+
+  async function loadConversation(convId: string) {
+    setActiveConvId(convId);
+    const data = await fetchHistoryPayload(convId);
+    if (!data) return;
+
     setMessages(data.messages);
     setArtifacts(data.artifacts);
     setExecutions(data.executions);
+    setRuns(data.runs ?? []);
+    setCheckpoints(data.checkpoints ?? []);
+    setAuditEvents(data.auditEvents ?? []);
+    setAuditCheck(null);
     setSteps([]);
     setModelTurns([]);
     setSandboxRunning(false);
+
     if (Array.isArray(data.runs) && data.runs.length > 0) {
       const totals = data.runs.reduce(
         (acc, r) => {
@@ -318,6 +315,9 @@ export function App() {
     setWarningBanner(null);
     setErrorBanner(null);
     setSelectedFlowNode("all");
+    if (showBehindScenes || (typeof window !== "undefined" && window.innerWidth <= 1020)) {
+      setShowHistory(false);
+    }
   }
 
   useEffect(() => {
@@ -342,6 +342,10 @@ export function App() {
     setMessages([]);
     setArtifacts([]);
     setExecutions([]);
+    setRuns([]);
+    setCheckpoints([]);
+    setAuditEvents([]);
+    setAuditCheck(null);
     setSteps([]);
     setModelTurns([]);
     setPersistedModelCalls(0);
@@ -350,6 +354,33 @@ export function App() {
     setWarningBanner(null);
     setErrorBanner(null);
     setSelectedFlowNode("all");
+  }
+
+  function toggleBehindScenes() {
+    setShowBehindScenes((prev) => {
+      const next = !prev;
+      if (next) {
+        setShowHistory(false);
+      }
+      return next;
+    });
+  }
+
+  async function verifyAuditChain() {
+    setVerifyingAudit(true);
+    try {
+      const res = await fetch("/api/audit/verify");
+      if (res.ok) {
+        const result = (await res.json()) as {
+          valid: boolean;
+          checkedCount: number;
+          reason?: string;
+        };
+        setAuditCheck(result);
+      }
+    } finally {
+      setVerifyingAudit(false);
+    }
   }
 
   async function copyCode(id: string, code: string) {
@@ -367,10 +398,16 @@ export function App() {
     if (!text || running) return;
 
     setRunning(true);
+    setShowBehindScenes(true);
+    setShowHistory(false);
     setWarningBanner(null);
     setErrorBanner(null);
     setSteps([]);
     setModelTurns([]);
+    setRuns([]);
+    setCheckpoints([]);
+    setAuditEvents([]);
+    setAuditCheck(null);
     setPersistedModelCalls(0);
     setArtifacts([]);
     setExecutions([]);
@@ -388,6 +425,8 @@ export function App() {
         createdAt: new Date().toISOString(),
       },
     ]);
+
+    let completedConvId: string | undefined = activeConvId;
 
     try {
       const res = await fetch("/api/runs", {
@@ -428,6 +467,7 @@ export function App() {
           const payload = JSON.parse(dataMatch[1]) as Record<string, unknown>;
 
           if (evType === "run.started" && typeof payload.conversationId === "string") {
+            completedConvId = payload.conversationId;
             setActiveConvId(payload.conversationId);
           } else if (evType === "capabilities.discovered") {
             if (Array.isArray(payload.upstreamTools)) {
@@ -523,6 +563,9 @@ export function App() {
             setSandboxRunning(true);
           } else if (evType === "sandbox.completed") {
             setSandboxRunning(false);
+            const trace = Array.isArray(payload.subcallTrace)
+              ? (payload.subcallTrace as SubcallTraceView[])
+              : undefined;
             setExecutions((prev) => [
               ...prev,
               {
@@ -535,6 +578,7 @@ export function App() {
                 resultPreview:
                   typeof payload.resultPreview === "string" ? payload.resultPreview : "",
                 subcalls: Number(payload.subcalls ?? 0),
+                ...(trace ? { subcallTrace: trace } : {}),
                 errorMessage:
                   typeof payload.errorMessage === "string" ? payload.errorMessage : null,
                 logs: typeof payload.logs === "string" ? payload.logs : "",
@@ -558,6 +602,7 @@ export function App() {
               artifacts?: CodeArtifactView[];
               executions?: ExecutionView[];
             };
+            completedConvId = finalResult.conversationId;
             setActiveConvId(finalResult.conversationId);
             setUsage(finalResult.usage);
             if (finalResult.artifacts) setArtifacts(finalResult.artifacts);
@@ -567,8 +612,12 @@ export function App() {
                   const prevEx = prev.find((p) => p.id === ex.id);
                   return {
                     ...ex,
-                    logs: prevEx?.logs ?? "",
+                    logs: prevEx?.logs || ex.logsPreview || "",
                     resultPreview: prevEx?.resultPreview || ex.resultPreview,
+                    subcallTrace:
+                      prevEx?.subcallTrace && prevEx.subcallTrace.length > 0
+                        ? prevEx.subcallTrace
+                        : ex.subcallTrace,
                   };
                 }),
               );
@@ -589,6 +638,14 @@ export function App() {
         }
       }
 
+      if (completedConvId) {
+        const hist = await fetchHistoryPayload(completedConvId);
+        if (hist) {
+          setRuns(hist.runs ?? []);
+          setCheckpoints(hist.checkpoints ?? []);
+          setAuditEvents(hist.auditEvents ?? []);
+        }
+      }
       await refreshConversations();
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : String(err));
@@ -599,6 +656,7 @@ export function App() {
   }
 
   const activeModelId = configInfo?.modelId ?? "us.anthropic.claude-sonnet-5";
+  const awsRegion = configInfo?.awsRegion ?? "us-east-1";
   const totalSubcalls = executions.reduce((acc, e) => acc + e.subcalls, 0);
   const totalV8Ms =
     executions.length > 0 ? executions.reduce((acc, e) => acc + e.durationMs, 0) : null;
@@ -606,14 +664,14 @@ export function App() {
   const hasAssistant = messages.some((m) => m.role === "assistant");
   const langgraphState: NodeVisualState = steps.some((s) => s.status === "running")
     ? "running"
-    : steps.length > 0 || hasAssistant
+    : steps.length > 0 || runs.length > 0 || hasAssistant
       ? "done"
       : "idle";
   const bedrockState: NodeVisualState = modelTurns.some((t) => t.status === "calling")
     ? "running"
     : modelTurns.some((t) => t.status === "error")
       ? "error"
-      : modelTurns.length > 0 || hasAssistant
+      : modelTurns.length > 0 || persistedModelCalls > 0 || hasAssistant
         ? "done"
         : "idle";
   const codeState: NodeVisualState = steps.some(
@@ -648,20 +706,116 @@ export function App() {
   const hasBehindScenesData =
     running || artifacts.length > 0 || executions.length > 0 || modelTurns.length > 0;
 
-  const showReasoningCard =
-    selectedFlowNode === "all" ||
-    selectedFlowNode === "bedrock" ||
-    selectedFlowNode === "langgraph" ||
-    selectedFlowNode === "result";
-  const showCodeCard =
-    selectedFlowNode === "all" ||
-    selectedFlowNode === "code" ||
-    selectedFlowNode === "bedrock";
-  const showWorkerCard =
-    selectedFlowNode === "all" ||
-    selectedFlowNode === "workerd" ||
-    selectedFlowNode === "gateway" ||
-    selectedFlowNode === "result";
+  const workspaceClass = [
+    "workspace",
+    showBehindScenes ? "split" : "chat-only",
+    showHistory ? "history-open" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  function renderFocusedStagePanels() {
+    switch (selectedFlowNode) {
+      case "langgraph":
+        return (
+          <LangGraphHostCard
+            steps={steps}
+            runs={runs}
+            checkpoints={checkpoints}
+            discoveredTools={discoveredTools}
+          />
+        );
+      case "bedrock":
+        return (
+          <BedrockModelCard
+            modelTurns={modelTurns}
+            runs={runs}
+            usage={usage}
+            activeModelId={activeModelId}
+            awsRegion={awsRegion}
+            artifactsCount={artifacts.length}
+          />
+        );
+      case "code":
+        return (
+          <CodeArtifactsCard
+            artifacts={artifacts}
+            activeModelId={activeModelId}
+            copiedId={copiedId}
+            onCopy={(id, code) => void copyCode(id, code)}
+            alwaysExpanded={true}
+          />
+        );
+      case "workerd":
+        return (
+          <DynamicWorkerSpotlight
+            executions={executions}
+            sandboxRunning={sandboxRunning}
+          />
+        );
+      case "gateway":
+        return (
+          <GatewayInspectorCard
+            discoveredTools={discoveredTools}
+            executions={executions}
+          />
+        );
+      case "result":
+        return (
+          <VerifiedResultCard
+            executions={executions}
+            auditEvents={auditEvents}
+            usage={usage}
+            auditCheck={auditCheck}
+            verifyingAudit={verifyingAudit}
+            onVerifyAudit={() => void verifyAuditChain()}
+          />
+        );
+      case "all":
+      default:
+        return (
+          <>
+            <DynamicWorkerSpotlight
+              executions={executions}
+              sandboxRunning={sandboxRunning}
+            />
+            <CodeArtifactsCard
+              artifacts={artifacts}
+              activeModelId={activeModelId}
+              copiedId={copiedId}
+              onCopy={(id, code) => void copyCode(id, code)}
+              alwaysExpanded={false}
+            />
+            <GatewayInspectorCard
+              discoveredTools={discoveredTools}
+              executions={executions}
+            />
+            <BedrockModelCard
+              modelTurns={modelTurns}
+              runs={runs}
+              usage={usage}
+              activeModelId={activeModelId}
+              awsRegion={awsRegion}
+              artifactsCount={artifacts.length}
+            />
+            <LangGraphHostCard
+              steps={steps}
+              runs={runs}
+              checkpoints={checkpoints}
+              discoveredTools={discoveredTools}
+            />
+            <VerifiedResultCard
+              executions={executions}
+              auditEvents={auditEvents}
+              usage={usage}
+              auditCheck={auditCheck}
+              verifyingAudit={verifyingAudit}
+              onVerifyAudit={() => void verifyAuditChain()}
+            />
+          </>
+        );
+    }
+  }
 
   return (
     <div className="app-shell">
@@ -676,46 +830,109 @@ export function App() {
 
         <div className="topbar-right">
           <span className="model-pill" title="Active Amazon Bedrock model from .env">
-            {activeModelId} · {configInfo?.awsRegion ?? "us-east-1"}
+            {activeModelId} · {awsRegion}
           </span>
 
           <button
             type="button"
+            className={`history-toggle-btn ${showHistory ? "open" : ""}`}
+            onClick={() => setShowHistory((v) => !v)}
+            title="Toggle vertical chat history drawer"
+          >
+            {showHistory ? <PanelLeftClose size={15} /> : <History size={15} />}
+            <span>History ({conversations.length})</span>
+          </button>
+
+          <button
+            type="button"
             className={`bts-toggle-btn ${showBehindScenes ? "open" : ""}`}
-            onClick={() => setShowBehindScenes((v) => !v)}
+            onClick={toggleBehindScenes}
           >
             {showBehindScenes ? <EyeOff size={15} /> : <Eye size={15} />}
             <span>{showBehindScenes ? "Hide Behind the Scenes" : "Behind the Scenes"}</span>
             {hasBehindScenesData && !showBehindScenes && (
               <span className={`bts-count ${running ? "pulse" : ""}`}>
-                {running ? "Live" : `${artifacts.length || executions.length}`}
+                {running ? "Live" : `${executions.length || artifacts.length}`}
               </span>
             )}
           </button>
         </div>
       </header>
 
-      <main className={`workspace ${showBehindScenes ? "split" : "chat-only"}`}>
-        {/* CHATBOT SCREEN (Always visible; centered cleanly when Behind the Scenes is closed) */}
-        <section className="chat-pane">
-          <div className="chat-container">
-            <div className="history-strip">
-              <button className="new-run-btn" onClick={startNewRun} disabled={running}>
+      <main className={workspaceClass}>
+        {/* VERTICAL CHAT HISTORY SIDEBAR / DRAWER */}
+        {showHistory && (
+          <aside className="history-sidebar" aria-label="Chat history">
+            <div className="history-sidebar-head">
+              <span className="history-sidebar-title">Saved Runs</span>
+              <button
+                type="button"
+                className="new-run-btn"
+                onClick={startNewRun}
+                disabled={running}
+              >
                 <Plus size={14} />
                 New Chat
               </button>
-              <div className="history-pills">
-                {conversations.slice(0, 4).map((c) => (
+            </div>
+
+            <div className="history-list">
+              {conversations.length === 0 ? (
+                <div className="history-empty">
+                  No runs recorded yet. Launch any precanned scenario on the right.
+                </div>
+              ) : (
+                conversations.map((c) => (
                   <button
                     key={c.id}
-                    className={`history-pill ${activeConvId === c.id ? "active" : ""}`}
+                    type="button"
+                    className={`history-item ${activeConvId === c.id ? "active" : ""}`}
                     onClick={() => void loadConversation(c.id)}
                     title={c.title}
                   >
-                    {c.title}
+                    <span className="history-item-title">{c.title}</span>
+                    <span className="history-item-meta">{formatConvTime(c.updatedAt)}</span>
                   </button>
-                ))}
+                ))
+              )}
+            </div>
+          </aside>
+        )}
+
+        {/* CHATBOT SCREEN */}
+        <section className="chat-pane">
+          <div className="chat-container">
+            <div className="chat-utility-bar">
+              <div className="chat-utility-left">
+                {!showHistory ? (
+                  <>
+                    <button
+                      type="button"
+                      className="utility-btn"
+                      onClick={() => setShowHistory(true)}
+                    >
+                      <History size={14} />
+                      Chats ({conversations.length})
+                    </button>
+                    <button
+                      type="button"
+                      className="new-run-btn"
+                      onClick={startNewRun}
+                      disabled={running}
+                    >
+                      <Plus size={14} />
+                      New Chat
+                    </button>
+                  </>
+                ) : (
+                  <span className="utility-hint">Active Workspace</span>
+                )}
               </div>
+              <span className="utility-hint">
+                {executions.length > 0
+                  ? `${executions.length} V8 run(s) · ${totalSubcalls} RPC calls`
+                  : `${discoveredTools.length} Gateway APIs ready`}
+              </span>
             </div>
 
             <div className="messages-scroll">
@@ -727,14 +944,15 @@ export function App() {
                   <div className="hero-top">
                     <DynamicWorkerLogo size={36} />
                     <div>
-                      <div className="hero-eyebrow">RUNTIME CODE-MODE AGENT</div>
-                      <h2>Chat with an agent that writes &amp; runs JS in V8</h2>
+                      <div className="hero-eyebrow">CODE-MODE AGENT · CLOUDFLARE WORKERD</div>
+                      <h2>Watch an AI agent write JS &amp; run it inside a V8 isolate</h2>
                     </div>
                   </div>
                   <p>
-                    Ask a multi-step SaaS pricing, discount, tax, or break-even question.{" "}
-                    <strong>{activeModelId}</strong> writes JavaScript at runtime, validates it, and
-                    runs it inside an isolated <strong>Cloudflare Dynamic Worker</strong>.
+                    Instead of shipping 240 JSON customer rows through LLM context,{" "}
+                    <strong>{activeModelId}</strong> writes one JavaScript function, executes it inside
+                    an isolated <strong>Cloudflare Dynamic Worker</strong> (
+                    <code>globalOutbound: null</code>), and summarizes only the compact computed result.
                   </p>
 
                   {discoveredTools.length > 0 && (
@@ -746,6 +964,28 @@ export function App() {
                       ))}
                     </div>
                   )}
+
+                  <div className="hero-scenarios-head">
+                    One-Click Complex POC Examples (Click any card to run live)
+                  </div>
+                  <div className="hero-scenarios-grid">
+                    {SCENARIOS.map((sc) => (
+                      <button
+                        key={sc.badge}
+                        type="button"
+                        className="hero-scenario-card"
+                        disabled={running}
+                        onClick={() => void handleRun(sc.prompt)}
+                      >
+                        <div className="hero-scenario-top">
+                          <span className="scenario-badge">{sc.badge}</span>
+                          <ArrowRight size={13} className="ic-sky" />
+                        </div>
+                        <div className="hero-scenario-title">{sc.label}</div>
+                        <div className="hero-scenario-why">{sc.whyCodeMode}</div>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               ) : (
                 messages.map((m, idx) => {
@@ -758,9 +998,7 @@ export function App() {
                           {m.role === "user" ? "You" : "CodeOnTheFly Agent"}
                         </span>
                         {m.role === "assistant" && totalV8Ms !== null && (
-                          <span className="msg-meta">
-                            Verified in V8 · {totalV8Ms}ms
-                          </span>
+                          <span className="msg-meta">Verified in V8 · {totalV8Ms}ms</span>
                         )}
                       </div>
                       <div className="msg-body">
@@ -771,12 +1009,12 @@ export function App() {
                         <div className="msg-footer">
                           <div className="msg-badges">
                             <span className="mini-stat">
-                              <Code2 size={12} className="ic-amber" />
-                              {artifacts.length} JS script(s)
+                              <DynamicWorkerLogo size={13} />
+                              {executions.length} V8 isolate run(s)
                             </span>
                             <span className="mini-stat">
-                              <DynamicWorkerLogo size={13} />
-                              {executions.length} V8 run(s)
+                              <Code2 size={12} className="ic-amber" />
+                              {artifacts.length} JS script(s)
                             </span>
                             {totalSubcalls > 0 && (
                               <span className="mini-stat">{totalSubcalls} RPC calls</span>
@@ -785,10 +1023,10 @@ export function App() {
                           <button
                             type="button"
                             className="inline-bts-btn"
-                            onClick={() => setShowBehindScenes((v) => !v)}
+                            onClick={toggleBehindScenes}
                           >
                             <Eye size={13} />
-                            {showBehindScenes ? "Hide Behind the Scenes" : "See Behind the Scenes"}
+                            {showBehindScenes ? "Hide Behind the Scenes" : "See Dynamic Worker"}
                           </button>
                         </div>
                       )}
@@ -815,20 +1053,23 @@ export function App() {
             </div>
 
             <div className="composer-panel">
-              <div className="scenario-grid">
-                {SCENARIOS.map((sc) => (
-                  <button
-                    key={sc.badge}
-                    className="scenario-card"
-                    disabled={running}
-                    onClick={() => void handleRun(sc.prompt)}
-                    title={sc.prompt}
-                  >
-                    <span className="scenario-badge">{sc.badge}</span>
-                    <span className="scenario-label">{sc.label}</span>
-                  </button>
-                ))}
-              </div>
+              {messages.length > 0 && (
+                <div className="scenario-quick-row">
+                  {SCENARIOS.map((sc) => (
+                    <button
+                      key={sc.badge}
+                      type="button"
+                      className="scenario-chip-btn"
+                      disabled={running}
+                      onClick={() => void handleRun(sc.prompt)}
+                      title={sc.prompt}
+                    >
+                      <span className="scenario-badge">{sc.badge}</span>
+                      <span>{sc.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
 
               <form
                 className="query-bar"
@@ -840,7 +1081,7 @@ export function App() {
                 <input
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
-                  placeholder="Ask a billing math, promo rule, or break-even question…"
+                  placeholder="Ask across 240 accounts, billing slabs, tax/FX rules, or break-even sweeps…"
                   disabled={running}
                 />
                 <button className="run-btn" type="submit" disabled={running || !prompt.trim()}>
@@ -852,7 +1093,7 @@ export function App() {
           </div>
         </section>
 
-        {/* BEHIND THE SCENES INSPECTOR (Interactive Flow Diagram + Code + Dynamic Worker Output) */}
+        {/* BEHIND THE SCENES INSPECTOR */}
         {showBehindScenes && (
           <aside className="bts-pane">
             <div className="bts-scroll">
@@ -876,189 +1117,12 @@ export function App() {
                   v8Ms: totalV8Ms,
                   toolsCount: discoveredTools.length,
                   nodeCount: steps.length,
+                  auditCount: auditEvents.length,
+                  checkpointCount: checkpoints.length,
                 }}
               />
 
-              {/* Generated JavaScript Code Card */}
-              {showCodeCard && (
-                <div className="panel-card">
-                  <div className="panel-head">
-                    <div className="panel-title">
-                      <Code2 size={16} className="ic-amber" />
-                      <span>Agent-Generated JavaScript</span>
-                    </div>
-                    <span className="metric-pill">{artifacts.length} script(s)</span>
-                  </div>
-
-                  {artifacts.length === 0 ? (
-                    <div className="empty-hint">
-                      The runtime JS written by {activeModelId} appears here before execution.
-                    </div>
-                  ) : (
-                    <div className="turns-stack">
-                      {artifacts.map((art, i) => (
-                        <div key={art.id} className="artifact-block">
-                          <div className="turn-head">
-                            <span>
-                              Script #{i + 1} · <code>sha256:{art.sha256.slice(0, 8)}</code> ·{" "}
-                              {art.sizeBytes}B
-                            </span>
-                            <div className="head-actions">
-                              <span className={`pill-status ${art.validationStatus}`}>
-                                <ShieldCheck size={12} />
-                                AST {art.validationStatus}
-                              </span>
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                onClick={() => void copyCode(art.id, art.code)}
-                                title="Copy generated code"
-                              >
-                                {copiedId === art.id ? <Check size={13} /> : <Copy size={13} />}
-                              </button>
-                            </div>
-                          </div>
-                          <CodeViewer code={art.code} />
-                          {art.validationFindings.map((f, fi) => (
-                            <div key={fi} className="finding-row">
-                              {f.ruleId}: {f.message}
-                            </div>
-                          ))}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Cloudflare Dynamic Worker Execution Card */}
-              {showWorkerCard && (
-                <div className="panel-card isolate-card">
-                  <div className="panel-head">
-                    <div className="panel-title">
-                      <DynamicWorkerLogo size={18} />
-                      <span>Cloudflare Dynamic Worker Execution (workerd V8)</span>
-                    </div>
-                    <span className="isolate-tag">
-                      <Lock size={11} />
-                      globalOutbound: null
-                    </span>
-                  </div>
-
-                  {sandboxRunning && (
-                    <div className="running-indicator">
-                      Spawning ephemeral V8 isolate and running generated JS…
-                    </div>
-                  )}
-
-                  {executions.length === 0 && !sandboxRunning ? (
-                    <div className="empty-hint">
-                      V8 isolate runtime, Gateway RPC calls, <code>console.log</code> output, and
-                      computed JSON return values appear here.
-                    </div>
-                  ) : (
-                    <div className="turns-stack">
-                      {executions.map((ex, i) => (
-                        <div key={ex.id} className="exec-block">
-                          <div className="exec-stats">
-                            <span
-                              className={`pill-status ${ex.status === "completed" ? "passed" : "error"}`}
-                            >
-                              Run #{i + 1}: {ex.status}
-                            </span>
-                            <span>{ex.durationMs}ms in V8</span>
-                            <span>{ex.subcalls} Gateway RPC call(s)</span>
-                            <span>{ex.resultBytes}B output</span>
-                          </div>
-
-                          {ex.logs && (
-                            <div className="subpanel">
-                              <div className="subpanel-label">
-                                <Terminal size={11} /> V8 console.log
-                              </div>
-                              <pre className="term-box">{ex.logs}</pre>
-                            </div>
-                          )}
-
-                          {ex.resultPreview && (
-                            <div className="subpanel">
-                              <div className="subpanel-label">Code Return Result (JSON)</div>
-                              <pre className="json-box">{formatPreviewJson(ex.resultPreview)}</pre>
-                            </div>
-                          )}
-
-                          {ex.errorMessage && (
-                            <div className="subpanel">
-                              <div className="subpanel-label err">Isolate Exception</div>
-                              <pre className="term-box err">{ex.errorMessage}</pre>
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Bedrock Reasoning & LangGraph Steps Card */}
-              {showReasoningCard && (
-                <div className="panel-card">
-                  <div className="panel-head">
-                    <div className="panel-title">
-                      <Brain size={15} className="ic-indigo" />
-                      <span>Bedrock Reasoning &amp; LangGraph Steps</span>
-                    </div>
-                    {usage && (
-                      <span className="metric-pill">
-                        {usage.inputTokens} in · {usage.outputTokens} out ({usage.totalTokens} tok)
-                      </span>
-                    )}
-                  </div>
-
-                  {modelTurns.length === 0 && steps.length === 0 ? (
-                    <div className="empty-hint">
-                      Live LangGraph node timings and Bedrock turn reasoning stream here during a run.
-                    </div>
-                  ) : (
-                    <div className="turns-stack">
-                      {modelTurns.map((turn) => (
-                        <div key={turn.turn} className="turn-block">
-                          <div className="turn-head">
-                            <span>
-                              Turn {turn.turn} · <code>{turn.modelId}</code> ({turn.awsRegion})
-                            </span>
-                            <span className={`pill-status ${turn.status}`}>{turn.status}</span>
-                          </div>
-                          {turn.thinkingText && (
-                            <div className="thinking-box">{turn.thinkingText}</div>
-                          )}
-                          {turn.toolCalls && turn.toolCalls.length > 0 && (
-                            <div className="toolcall-tag">
-                              Tool called: <code>{turn.toolCalls.join(", ")}</code>
-                            </div>
-                          )}
-                        </div>
-                      ))}
-
-                      {steps.length > 0 && (
-                        <div className="subpanel">
-                          <div className="subpanel-label">
-                            <Activity size={11} /> LangGraph StateGraph Node Timings
-                          </div>
-                          <div className="steps-row">
-                            {steps.map((s, idx) => (
-                              <span key={`${s.node}-${idx}`} className={`node-tag ${s.status}`}>
-                                {s.node}
-                                {s.durationMs !== undefined ? ` ${s.durationMs}ms` : "…"}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
+              {renderFocusedStagePanels()}
             </div>
           </aside>
         )}

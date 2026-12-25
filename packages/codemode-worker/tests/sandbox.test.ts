@@ -75,6 +75,7 @@ describe("Cloudflare Dynamic Worker Sandbox (workerd + LOADER)", () => {
           result?: unknown;
           logs: string;
           subcalls: number;
+          subcallTrace?: Array<{ index: number; tool: string; durationMs: number; ok: boolean; rows?: number }>;
           durationMs: number;
           truncated: boolean;
           error?: string;
@@ -127,6 +128,8 @@ describe("Cloudflare Dynamic Worker Sandbox (workerd + LOADER)", () => {
     expect(payload.result.isError).toBeUndefined();
     expect(payload.result.structuredContent.ok).toBe(true);
     expect(payload.result.structuredContent.subcalls).toBe(3);
+    expect(payload.result.structuredContent.subcallTrace).toHaveLength(3);
+    expect(payload.result.structuredContent.subcallTrace?.every((s) => s.ok)).toBe(true);
     expect(payload.result.structuredContent.logs).toContain(
       "computing Pro annual quote with GST & FX inside Dynamic Worker",
     );

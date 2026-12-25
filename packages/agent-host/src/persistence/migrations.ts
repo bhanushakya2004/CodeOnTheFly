@@ -144,6 +144,14 @@ export const HARNESS_MIGRATIONS: readonly Migration[] = [
         ON executions (run_id, created_at ASC);
     `,
   },
+  {
+    version: 3,
+    name: "executions_subcall_trace_and_logs",
+    sql: `
+      ALTER TABLE executions ADD COLUMN subcall_trace_json TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE executions ADD COLUMN logs_preview TEXT NOT NULL DEFAULT '';
+    `,
+  },
 ];
 
 /** Applies pending schema migrations inside individual transactions. */

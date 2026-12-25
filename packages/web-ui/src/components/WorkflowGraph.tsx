@@ -41,6 +41,8 @@ export interface WorkflowGraphProps {
     v8Ms: number | null;
     toolsCount: number;
     nodeCount: number;
+    auditCount: number;
+    checkpointCount: number;
   };
 }
 
@@ -64,7 +66,12 @@ export function WorkflowGraph({
       step: "Step 1",
       title: "LangGraph Host",
       sub: "9-node StateGraph orchestration",
-      badge: stats.nodeCount > 0 ? `${stats.nodeCount} events` : "intake + discover",
+      badge:
+        stats.nodeCount > 0
+          ? `${stats.nodeCount} live steps`
+          : stats.checkpointCount > 0
+            ? `${stats.checkpointCount} checkpoints`
+            : "intake + discover",
       state: states.langgraph,
       renderIcon: () => <Workflow size={18} className="ic-sky" />,
     },
@@ -109,7 +116,12 @@ export function WorkflowGraph({
       step: "Step 6",
       title: "Verified Result",
       sub: "Grounded answer + audit hash",
-      badge: states.result === "done" ? "audit verified" : "respond & save",
+      badge:
+        stats.auditCount > 0
+          ? `${stats.auditCount} audit events`
+          : states.result === "done"
+            ? "audit verified"
+            : "respond & save",
       state: states.result,
       renderIcon: () =>
         states.result === "done" ? (
@@ -129,13 +141,19 @@ export function WorkflowGraph({
       <button
         key={n.key}
         type="button"
+        aria-pressed={isSelected}
         onClick={() => onSelectNode(isSelected ? "all" : n.key)}
         className={`flow-node ${n.state} ${isSelected ? "selected" : ""}`}
         title={`Inspect ${n.title}`}
       >
         <div className="flow-node-top">
           <span className="flow-step">{n.step}</span>
-          <span className={`flow-dot ${n.state}`} />
+          <span className="flow-node-status-wrap">
+            <span className={`flow-action-tag ${isSelected ? "active" : ""}`}>
+              {isSelected ? "Inspecting" : "Inspect"}
+            </span>
+            <span className={`flow-dot ${n.state}`} />
+          </span>
         </div>
         <div className="flow-node-mid">
           <div className="flow-icon-box">{n.renderIcon()}</div>
@@ -154,14 +172,19 @@ export function WorkflowGraph({
       <div className="flow-header">
         <div className="flow-header-title">
           <Database size={14} className="ic-sky" />
-          <span>Behind the Scenes — Runtime Architecture Flow</span>
+          <span>Behind the Scenes — Interactive 6-Stage Architecture</span>
         </div>
-        <div className="flow-filter-hint">
-          {selectedNode === "all" ? (
-            <span>Click any node to focus</span>
-          ) : (
+        <div className="flow-filter-bar">
+          <button
+            type="button"
+            className={`stage-chip ${selectedNode === "all" ? "active" : ""}`}
+            onClick={() => onSelectNode("all")}
+          >
+            All 6 Stages
+          </button>
+          {selectedNode !== "all" && (
             <button type="button" className="reset-filter-btn" onClick={() => onSelectNode("all")}>
-              Showing: {selectedNode} · Reset
+              Focused: {selectedNode} · Show All
             </button>
           )}
         </div>

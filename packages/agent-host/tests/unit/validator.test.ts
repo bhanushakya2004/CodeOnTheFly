@@ -57,4 +57,24 @@ describe("validateGeneratedCode", () => {
     expect(sizeRes.passed).toBe(false);
     expect(sizeRes.findings.some((f) => f.ruleId === "max-size-bytes")).toBe(true);
   });
+
+  it("allows pure JS and calc.* math when allowedToolNames is empty, while still blocking codemode.* calls", () => {
+    const pureMath = validateGeneratedCode(
+      `async () => {
+        const f = calc.factorial(1332);
+        return calc.bigDivDecimal(calc.bigAdd(f, 92), 99, 10);
+      }`,
+      [],
+    );
+    expect(pureMath.passed).toBe(true);
+    expect(pureMath.toolsReferenced).toEqual([]);
+    expect(pureMath.estimatedSubcalls).toBe(0);
+
+    const unauthorizedRpc = validateGeneratedCode(
+      `async () => await codemode.calc_fx_rates({})`,
+      [],
+    );
+    expect(unauthorizedRpc.passed).toBe(false);
+    expect(unauthorizedRpc.findings.some((f) => f.ruleId === "unknown-codemode-tool")).toBe(true);
+  });
 });

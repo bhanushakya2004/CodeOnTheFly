@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode, useEffect, useState } from "react";
 import {
   ArrowRight,
+  CheckCircle2,
   Code2,
   Eye,
   EyeOff,
@@ -11,14 +12,15 @@ import {
 } from "lucide-react";
 import { DynamicWorkerLogo } from "./components/BrandLogo";
 import {
-  BedrockModelCard,
-  CodeArtifactsCard,
-  DynamicWorkerSpotlight,
-  GatewayInspectorCard,
-  LangGraphHostCard,
-  VerifiedResultCard,
+  RuntimeAuditView,
+  SandboxOutputCard,
+  ScriptVerifyCard,
 } from "./components/StageInspectors";
-import { type FlowNodeKey, type NodeVisualState, WorkflowGraph } from "./components/WorkflowGraph";
+import {
+  type InspectorTab,
+  type NodeVisualState,
+  WorkflowGraph,
+} from "./components/WorkflowGraph";
 import type {
   AuditEventView,
   ChatMessageItem,
@@ -37,42 +39,38 @@ import type {
 interface ScenarioChip {
   readonly badge: string;
   readonly label: string;
-  readonly whyCodeMode: string;
+  readonly summary: string;
   readonly prompt: string;
 }
 
 const SCENARIOS: readonly ScenarioChip[] = [
   {
-    badge: "240-Account Audit",
-    label: "Aggregate all 240 customers by region",
-    whyCodeMode:
-      "Paginates 240 customer accounts via cursor inside V8 instead of flooding LLM context.",
+    badge: "Multi-Variable",
+    label: "Jaipur road trip cost & arrival",
+    summary: "Extracts distance, mileage, fuel price, meal cost, and stops into JS.",
     prompt:
-      "Using cursor pagination with calc_customer_accounts({ limit: 100 }) inside the Dynamic Worker, fetch ALL customer accounts, calculate each account's net monthly bill in USD (volume slab, annual discount, coupon rules, addons, API overages, regional tax, and credits), group total net revenue and seat counts by region (US, IN, EU, UK), rank the top 3 highest-bill accounts, and log progress with console.log.",
+      "I am driving 500 km to Jaipur at an average driving speed of 65 km/h. My car mileage is 20 km/L, I paid 2000 INR at the petrol pump at 102 INR/L, spent 650 INR on lunch during a 1-hour restaurant break, and left at 8:00 AM. Calculate the petrol actually consumed vs filled, total money spent on the trip, and my exact arrival time.",
   },
   {
-    badge: "Fleet Optimizer",
-    label: "IN + EU Pro to Enterprise migration sweep",
-    whyCodeMode:
-      "Simulates Enterprise annual pricing across dozens of Pro accounts and ranks dollar savings.",
+    badge: "BigInt Math",
+    label: "Exact (1332! + 92) / 99",
+    summary: "Avoids float overflow using exact BigInt arithmetic inside V8.",
     prompt:
-      "Inspect all IN and EU customer accounts currently on the pro plan using calc_customer_accounts. Inside the Dynamic Worker, compare each customer's current monthly USD bill against switching to enterprise annual (keeping same seats, addons, and monthly_api_calls), and return how many accounts save money plus the top 5 highest savings.",
+      "Compute (factorial(1332) + 92) / 99 using JavaScript BigInt / calc helpers. Show the exact quotient, remainder, scientific notation, and first 25 decimal places.",
   },
   {
-    badge: "Quote + Break-Even",
-    label: "140 Pro India INR + Enterprise break-even",
-    whyCodeMode:
-      "Combines 11M API overages, GST, INR FX conversion, and a 100-300 seat break-even loop.",
+    badge: "Financial",
+    label: "Loan EMI & prepayment savings",
+    summary: "Runs amortization schedules and interest comparison deterministically.",
     prompt:
-      "Quote 140 Pro seats billed annually with STARTUP20 and audit_logs in India (INR) assuming 11M monthly API calls (include overage charges, 18% GST, and effective monthly INR per seat). In the same Dynamic Worker run, compute the exact minimum seat count (100-300) where Enterprise annual becomes cheaper than Pro annual at 11M API calls.",
+      "Compare a 25,00,000 INR home loan at 8.65% annual interest over 20 years vs 15 years. Also compute how much total interest is saved on the 20-year loan if I make a 3,00,000 INR lump-sum prepayment right after month 24.",
   },
   {
-    badge: "Coupon + FX Matrix",
-    label: "Compare acme_corp, nova_labs & fin_pulse",
-    whyCodeMode:
-      "Resolves coupon eligibility constraints, tax ordering, and USD/INR/EUR rates with console.log trace.",
+    badge: "Gateway RPC",
+    label: "140 Pro India quote + break-even",
+    summary: "Queries live pricing/tax/FX rules via codemode.* and loops 100-300 seats.",
     prompt:
-      "Compare exact monthly bills in USD, INR, and EUR for acme_corp, nova_labs, and fin_pulse showing coupon eligibility reasons, API overages, regional tax order, and remaining credits. Log each account computation step with console.log inside the Dynamic Worker.",
+      "Quote 140 Pro seats billed annually with STARTUP20 and audit_logs in India (INR) assuming 11M monthly API calls (include overage charges and 18% GST). In the same Dynamic Worker run, find the exact minimum seat count (100-300) where Enterprise annual becomes cheaper than Pro annual.",
   },
 ];
 
@@ -219,10 +217,10 @@ export function App() {
   const [running, setRunning] = useState(false);
 
   const [showHistory, setShowHistory] = useState(
-    typeof window !== "undefined" ? window.innerWidth > 1020 : true,
+    typeof window !== "undefined" ? window.innerWidth > 1080 : true,
   );
-  const [showBehindScenes, setShowBehindScenes] = useState(false);
-  const [selectedFlowNode, setSelectedFlowNode] = useState<FlowNodeKey>("all");
+  const [showInspector, setShowInspector] = useState(false);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("verify");
 
   const [steps, setSteps] = useState<NodeStepState[]>([]);
   const [discoveredTools, setDiscoveredTools] = useState<string[]>([]);
@@ -314,8 +312,7 @@ export function App() {
     }
     setWarningBanner(null);
     setErrorBanner(null);
-    setSelectedFlowNode("all");
-    if (showBehindScenes || (typeof window !== "undefined" && window.innerWidth <= 1020)) {
+    if (showInspector || (typeof window !== "undefined" && window.innerWidth <= 1080)) {
       setShowHistory(false);
     }
   }
@@ -353,11 +350,10 @@ export function App() {
     setUsage(null);
     setWarningBanner(null);
     setErrorBanner(null);
-    setSelectedFlowNode("all");
   }
 
-  function toggleBehindScenes() {
-    setShowBehindScenes((prev) => {
+  function toggleInspector() {
+    setShowInspector((prev) => {
       const next = !prev;
       if (next) {
         setShowHistory(false);
@@ -398,7 +394,7 @@ export function App() {
     if (!text || running) return;
 
     setRunning(true);
-    setShowBehindScenes(true);
+    setShowInspector(true);
     setShowHistory(false);
     setWarningBanner(null);
     setErrorBanner(null);
@@ -413,7 +409,6 @@ export function App() {
     setExecutions([]);
     setSandboxRunning(false);
     setUsage(null);
-    setSelectedFlowNode("all");
     setPrompt("");
 
     setMessages((prev) => [
@@ -662,11 +657,6 @@ export function App() {
     executions.length > 0 ? executions.reduce((acc, e) => acc + e.durationMs, 0) : null;
 
   const hasAssistant = messages.some((m) => m.role === "assistant");
-  const langgraphState: NodeVisualState = steps.some((s) => s.status === "running")
-    ? "running"
-    : steps.length > 0 || runs.length > 0 || hasAssistant
-      ? "done"
-      : "idle";
   const bedrockState: NodeVisualState = modelTurns.some((t) => t.status === "calling")
     ? "running"
     : modelTurns.some((t) => t.status === "error")
@@ -690,154 +680,39 @@ export function App() {
       : executions.length > 0
         ? "error"
         : "idle";
-  const gatewayState: NodeVisualState = sandboxRunning
-    ? "running"
-    : totalSubcalls > 0 || executions.length > 0
-      ? "done"
-      : "idle";
-  const resultState: NodeVisualState = running
-    ? "idle"
-    : errorBanner
-      ? "error"
-      : hasAssistant
-        ? "done"
-        : "idle";
 
-  const hasBehindScenesData =
+  const hasInspectorData =
     running || artifacts.length > 0 || executions.length > 0 || modelTurns.length > 0;
 
   const workspaceClass = [
     "workspace",
-    showBehindScenes ? "split" : "chat-only",
+    showInspector ? "split" : "chat-only",
     showHistory ? "history-open" : "",
   ]
     .filter(Boolean)
     .join(" ");
 
-  function renderFocusedStagePanels() {
-    switch (selectedFlowNode) {
-      case "langgraph":
-        return (
-          <LangGraphHostCard
-            steps={steps}
-            runs={runs}
-            checkpoints={checkpoints}
-            discoveredTools={discoveredTools}
-          />
-        );
-      case "bedrock":
-        return (
-          <BedrockModelCard
-            modelTurns={modelTurns}
-            runs={runs}
-            usage={usage}
-            activeModelId={activeModelId}
-            awsRegion={awsRegion}
-            artifactsCount={artifacts.length}
-          />
-        );
-      case "code":
-        return (
-          <CodeArtifactsCard
-            artifacts={artifacts}
-            activeModelId={activeModelId}
-            copiedId={copiedId}
-            onCopy={(id, code) => void copyCode(id, code)}
-            alwaysExpanded={true}
-          />
-        );
-      case "workerd":
-        return (
-          <DynamicWorkerSpotlight
-            executions={executions}
-            sandboxRunning={sandboxRunning}
-          />
-        );
-      case "gateway":
-        return (
-          <GatewayInspectorCard
-            discoveredTools={discoveredTools}
-            executions={executions}
-          />
-        );
-      case "result":
-        return (
-          <VerifiedResultCard
-            executions={executions}
-            auditEvents={auditEvents}
-            usage={usage}
-            auditCheck={auditCheck}
-            verifyingAudit={verifyingAudit}
-            onVerifyAudit={() => void verifyAuditChain()}
-          />
-        );
-      case "all":
-      default:
-        return (
-          <>
-            <DynamicWorkerSpotlight
-              executions={executions}
-              sandboxRunning={sandboxRunning}
-            />
-            <CodeArtifactsCard
-              artifacts={artifacts}
-              activeModelId={activeModelId}
-              copiedId={copiedId}
-              onCopy={(id, code) => void copyCode(id, code)}
-              alwaysExpanded={false}
-            />
-            <GatewayInspectorCard
-              discoveredTools={discoveredTools}
-              executions={executions}
-            />
-            <BedrockModelCard
-              modelTurns={modelTurns}
-              runs={runs}
-              usage={usage}
-              activeModelId={activeModelId}
-              awsRegion={awsRegion}
-              artifactsCount={artifacts.length}
-            />
-            <LangGraphHostCard
-              steps={steps}
-              runs={runs}
-              checkpoints={checkpoints}
-              discoveredTools={discoveredTools}
-            />
-            <VerifiedResultCard
-              executions={executions}
-              auditEvents={auditEvents}
-              usage={usage}
-              auditCheck={auditCheck}
-              verifyingAudit={verifyingAudit}
-              onVerifyAudit={() => void verifyAuditChain()}
-            />
-          </>
-        );
-    }
-  }
-
   return (
     <div className="app-shell">
       <header className="topbar">
         <div className="brand-group">
-          <DynamicWorkerLogo size={30} />
+          <DynamicWorkerLogo size={28} />
           <div className="brand-copy">
             <div className="brand-name">CodeOnTheFly</div>
-            <div className="brand-sub">Cloudflare Dynamic Worker · LangGraph · Bedrock</div>
+            <div className="brand-sub">Runtime JS Math &amp; Financial Sandbox</div>
           </div>
         </div>
 
         <div className="topbar-right">
-          <span className="model-pill" title="Active Amazon Bedrock model from .env">
-            {activeModelId} · {awsRegion}
+          <span className="model-pill" title="Active Amazon Bedrock model">
+            {activeModelId}
           </span>
 
           <button
             type="button"
             className={`history-toggle-btn ${showHistory ? "open" : ""}`}
             onClick={() => setShowHistory((v) => !v)}
-            title="Toggle vertical chat history drawer"
+            title="Toggle conversation history"
           >
             {showHistory ? <PanelLeftClose size={15} /> : <History size={15} />}
             <span>History ({conversations.length})</span>
@@ -845,14 +720,14 @@ export function App() {
 
           <button
             type="button"
-            className={`bts-toggle-btn ${showBehindScenes ? "open" : ""}`}
-            onClick={toggleBehindScenes}
+            className={`bts-toggle-btn ${showInspector ? "open" : ""}`}
+            onClick={toggleInspector}
           >
-            {showBehindScenes ? <EyeOff size={15} /> : <Eye size={15} />}
-            <span>{showBehindScenes ? "Hide Behind the Scenes" : "Behind the Scenes"}</span>
-            {hasBehindScenesData && !showBehindScenes && (
+            {showInspector ? <EyeOff size={15} /> : <Eye size={15} />}
+            <span>{showInspector ? "Hide Script" : "Verify Script"}</span>
+            {hasInspectorData && !showInspector && (
               <span className={`bts-count ${running ? "pulse" : ""}`}>
-                {running ? "Live" : `${executions.length || artifacts.length}`}
+                {running ? "Live" : `${artifacts.length}`}
               </span>
             )}
           </button>
@@ -860,7 +735,6 @@ export function App() {
       </header>
 
       <main className={workspaceClass}>
-        {/* VERTICAL CHAT HISTORY SIDEBAR / DRAWER */}
         {showHistory && (
           <aside className="history-sidebar" aria-label="Chat history">
             <div className="history-sidebar-head">
@@ -872,15 +746,13 @@ export function App() {
                 disabled={running}
               >
                 <Plus size={14} />
-                New Chat
+                New
               </button>
             </div>
 
             <div className="history-list">
               {conversations.length === 0 ? (
-                <div className="history-empty">
-                  No runs recorded yet. Launch any precanned scenario on the right.
-                </div>
+                <div className="history-empty">No calculations saved yet.</div>
               ) : (
                 conversations.map((c) => (
                   <button
@@ -899,12 +771,11 @@ export function App() {
           </aside>
         )}
 
-        {/* CHATBOT SCREEN */}
         <section className="chat-pane">
           <div className="chat-container">
             <div className="chat-utility-bar">
               <div className="chat-utility-left">
-                {!showHistory ? (
+                {!showHistory && (
                   <>
                     <button
                       type="button"
@@ -912,7 +783,7 @@ export function App() {
                       onClick={() => setShowHistory(true)}
                     >
                       <History size={14} />
-                      Chats ({conversations.length})
+                      History ({conversations.length})
                     </button>
                     <button
                       type="button"
@@ -921,17 +792,15 @@ export function App() {
                       disabled={running}
                     >
                       <Plus size={14} />
-                      New Chat
+                      New
                     </button>
                   </>
-                ) : (
-                  <span className="utility-hint">Active Workspace</span>
                 )}
               </div>
               <span className="utility-hint">
-                {executions.length > 0
-                  ? `${executions.length} V8 run(s) · ${totalSubcalls} RPC calls`
-                  : `${discoveredTools.length} Gateway APIs ready`}
+                {totalV8Ms !== null
+                  ? `V8 verified in ${totalV8Ms}ms`
+                  : "Isolated V8 math toolkit"}
               </span>
             </div>
 
@@ -942,32 +811,18 @@ export function App() {
               {messages.length === 0 ? (
                 <div className="hero-panel">
                   <div className="hero-top">
-                    <DynamicWorkerLogo size={36} />
+                    <DynamicWorkerLogo size={32} />
                     <div>
-                      <div className="hero-eyebrow">CODE-MODE AGENT · CLOUDFLARE WORKERD</div>
-                      <h2>Watch an AI agent write JS &amp; run it inside a V8 isolate</h2>
+                      <div className="hero-eyebrow">DETERMINISTIC CODE-MODE CALCULATOR</div>
+                      <h2>Ask multi-variable math or financial questions</h2>
                     </div>
                   </div>
                   <p>
-                    Instead of shipping 240 JSON customer rows through LLM context,{" "}
-                    <strong>{activeModelId}</strong> writes one JavaScript function, executes it inside
-                    an isolated <strong>Cloudflare Dynamic Worker</strong> (
-                    <code>globalOutbound: null</code>), and summarizes only the compact computed result.
+                    Inputs are extracted into JavaScript and computed deterministically inside an
+                    isolated Cloudflare Dynamic Worker (V8) so you can verify both the formula and
+                    answer.
                   </p>
 
-                  {discoveredTools.length > 0 && (
-                    <div className="api-grid">
-                      {discoveredTools.map((t) => (
-                        <div key={t} className="api-pill">
-                          <code>codemode.{t}()</code>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="hero-scenarios-head">
-                    One-Click Complex POC Examples (Click any card to run live)
-                  </div>
                   <div className="hero-scenarios-grid">
                     {SCENARIOS.map((sc) => (
                       <button
@@ -982,7 +837,7 @@ export function App() {
                           <ArrowRight size={13} className="ic-sky" />
                         </div>
                         <div className="hero-scenario-title">{sc.label}</div>
-                        <div className="hero-scenario-why">{sc.whyCodeMode}</div>
+                        <div className="hero-scenario-why">{sc.summary}</div>
                       </button>
                     ))}
                   </div>
@@ -995,10 +850,12 @@ export function App() {
                     <div key={m.id} className={`msg-card ${m.role}`}>
                       <div className="msg-head">
                         <span className="msg-role">
-                          {m.role === "user" ? "You" : "CodeOnTheFly Agent"}
+                          {m.role === "user" ? "Question" : "Answer"}
                         </span>
                         {m.role === "assistant" && totalV8Ms !== null && (
-                          <span className="msg-meta">Verified in V8 · {totalV8Ms}ms</span>
+                          <span className="msg-meta">
+                            <CheckCircle2 size={12} /> V8 Verified · {totalV8Ms}ms
+                          </span>
                         )}
                       </div>
                       <div className="msg-body">
@@ -1008,25 +865,23 @@ export function App() {
                       {isLastAssistant && (
                         <div className="msg-footer">
                           <div className="msg-badges">
-                            <span className="mini-stat">
-                              <DynamicWorkerLogo size={13} />
-                              {executions.length} V8 isolate run(s)
-                            </span>
-                            <span className="mini-stat">
-                              <Code2 size={12} className="ic-amber" />
-                              {artifacts.length} JS script(s)
-                            </span>
+                            {artifacts.length > 0 && (
+                              <span className="mini-stat">
+                                <Code2 size={12} className="ic-amber" />
+                                {artifacts.length} JS script
+                              </span>
+                            )}
                             {totalSubcalls > 0 && (
-                              <span className="mini-stat">{totalSubcalls} RPC calls</span>
+                              <span className="mini-stat">{totalSubcalls} RPC</span>
                             )}
                           </div>
                           <button
                             type="button"
                             className="inline-bts-btn"
-                            onClick={toggleBehindScenes}
+                            onClick={toggleInspector}
                           >
                             <Eye size={13} />
-                            {showBehindScenes ? "Hide Behind the Scenes" : "See Dynamic Worker"}
+                            {showInspector ? "Hide Script" : "Verify Script"}
                           </button>
                         </div>
                       )}
@@ -1037,15 +892,15 @@ export function App() {
 
               {running && (
                 <div className="live-banner">
-                  <span>Running LangGraph -&gt; Bedrock -&gt; Cloudflare Dynamic Worker…</span>
-                  {!showBehindScenes && (
+                  <span>Writing JS &amp; running inside isolated V8 worker…</span>
+                  {!showInspector && (
                     <button
                       type="button"
                       className="inline-bts-btn"
-                      onClick={() => setShowBehindScenes(true)}
+                      onClick={() => setShowInspector(true)}
                     >
                       <Eye size={13} />
-                      Watch Live Flow
+                      View Live
                     </button>
                   )}
                 </div>
@@ -1053,24 +908,6 @@ export function App() {
             </div>
 
             <div className="composer-panel">
-              {messages.length > 0 && (
-                <div className="scenario-quick-row">
-                  {SCENARIOS.map((sc) => (
-                    <button
-                      key={sc.badge}
-                      type="button"
-                      className="scenario-chip-btn"
-                      disabled={running}
-                      onClick={() => void handleRun(sc.prompt)}
-                      title={sc.prompt}
-                    >
-                      <span className="scenario-badge">{sc.badge}</span>
-                      <span>{sc.label}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-
               <form
                 className="query-bar"
                 onSubmit={(e) => {
@@ -1081,48 +918,66 @@ export function App() {
                 <input
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
-                  placeholder="Ask across 240 accounts, billing slabs, tax/FX rules, or break-even sweeps…"
+                  placeholder="Ask any multi-variable calculation, financial formula, or large-number math…"
                   disabled={running}
                 />
                 <button className="run-btn" type="submit" disabled={running || !prompt.trim()}>
                   <Play size={14} />
-                  {running ? "Running…" : "Send"}
+                  {running ? "Running…" : "Calculate"}
                 </button>
               </form>
             </div>
           </div>
         </section>
 
-        {/* BEHIND THE SCENES INSPECTOR */}
-        {showBehindScenes && (
+        {showInspector && (
           <aside className="bts-pane">
             <div className="bts-scroll">
               <WorkflowGraph
-                selectedNode={selectedFlowNode}
-                onSelectNode={setSelectedFlowNode}
+                activeTab={inspectorTab}
+                onSelectTab={setInspectorTab}
                 states={{
-                  langgraph: langgraphState,
                   bedrock: bedrockState,
                   code: codeState,
                   workerd: workerdState,
-                  gateway: gatewayState,
-                  result: resultState,
                 }}
                 stats={{
-                  modelId: activeModelId,
-                  turns: modelTurns.length || persistedModelCalls || (hasAssistant ? 1 : 0),
-                  tokens: usage?.totalTokens ?? 0,
                   artifacts: artifacts.length,
                   subcalls: totalSubcalls,
                   v8Ms: totalV8Ms,
-                  toolsCount: discoveredTools.length,
-                  nodeCount: steps.length,
-                  auditCount: auditEvents.length,
-                  checkpointCount: checkpoints.length,
+                  tokens: usage?.totalTokens ?? 0,
                 }}
               />
 
-              {renderFocusedStagePanels()}
+              {inspectorTab === "verify" ? (
+                <>
+                  <ScriptVerifyCard
+                    artifacts={artifacts}
+                    copiedId={copiedId}
+                    onCopy={(id, code) => void copyCode(id, code)}
+                  />
+                  <SandboxOutputCard
+                    executions={executions}
+                    sandboxRunning={sandboxRunning}
+                  />
+                </>
+              ) : (
+                <RuntimeAuditView
+                  steps={steps}
+                  runs={runs}
+                  checkpoints={checkpoints}
+                  discoveredTools={discoveredTools}
+                  modelTurns={modelTurns}
+                  usage={usage}
+                  activeModelId={activeModelId}
+                  awsRegion={awsRegion}
+                  executions={executions}
+                  auditEvents={auditEvents}
+                  auditCheck={auditCheck}
+                  verifyingAudit={verifyingAudit}
+                  onVerifyAudit={() => void verifyAuditChain()}
+                />
+              )}
             </div>
           </aside>
         )}

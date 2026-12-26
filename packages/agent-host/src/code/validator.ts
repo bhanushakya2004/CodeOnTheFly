@@ -140,14 +140,18 @@ export function validateGeneratedCode(
   const toolsReferenced = [...new Set(toolMatches.map((m) => m[1]!))];
   const estimatedSubcalls = toolMatches.length;
 
-  if (allowedToolNames.length > 0) {
+  if (toolsReferenced.length > 0) {
     const allowedSet = new Set(allowedToolNames);
     for (const tool of toolsReferenced) {
       if (!allowedSet.has(tool)) {
+        const availableHint =
+          allowedToolNames.length > 0
+            ? `Allowed tools: ${allowedToolNames.join(", ")}`
+            : "No codemode.* gateway tools are available in this run; use plain JS and calc.* math helpers instead.";
         findings.push({
           ruleId: "unknown-codemode-tool",
           severity: "error",
-          message: `Unknown capability 'codemode.${tool}'. Allowed tools: ${allowedToolNames.join(", ")}`,
+          message: `Unknown capability 'codemode.${tool}'. ${availableHint}`,
         });
       }
     }

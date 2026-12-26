@@ -193,7 +193,7 @@ export function createExecuteToolsNode(deps: GraphDependencies) {
         : [
             `Sandbox execution failed (${status}): ${outcome.error ?? "Unknown error"}`,
             outcome.logs ? `Console logs:\n${outcome.logs}` : "Console logs: (none)",
-            "Hint: check `res.ok` before reading `res.data`, avoid network APIs, and stay within the 20 subcall cap.",
+            "Hint: use `calc.*` helpers (`calc.factorial`, `calc.bigDivDecimal`, `calc.round`) for huge/decimal math, check `res.ok` before reading `res.data`, avoid network APIs, and stay within the 20 subcall cap.",
           ].join("\n");
 
       const boundedToolText = redactText(rawToolText, MAX_TOOL_MESSAGE_BYTES).text;

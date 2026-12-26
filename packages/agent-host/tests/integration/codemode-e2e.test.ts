@@ -222,4 +222,71 @@ describe("CodeOnTheFly E2E MVP: AgentHost + Dynamic Worker + Capability Gateway 
     const _unused: HarnessEvent | null = null;
     expect(_unused).toBeNull();
   });
+
+  it("solves pure multi-variable math & BigInt expressions via calc.* inside Dynamic Worker over SSE", async () => {
+    const dir = makeTempDir();
+    const config = loadConfig({
+      HARNESS_DATA_DIR: dir,
+      HARNESS_LOG_LEVEL: "error",
+      GATEWAY_URL: gateway.url,
+      CODEMODE_WORKER_URL: worker.url,
+    });
+
+    const fakeModel = new FakeChatModel([
+      {
+        content: [{ type: "text", text: "Computing exact BigInt division inside Dynamic Worker." }],
+        toolCalls: [
+          {
+            id: "tc_math_1",
+            name: "codemode_code",
+            args: {
+              code: `async () => {
+                const n = 1332;
+                const addend = 92;
+                const divisor = 99;
+                const fact = calc.factorial(n);
+                const div = calc.bigDivDecimal(calc.bigAdd(fact, addend), divisor, 10);
+                console.log("Remainder:", div.remainder);
+                return { remainder: div.remainder, decimalTail: div.decimal.slice(-11) };
+              }`,
+            },
+          },
+        ],
+        inputTokens: 45,
+        outputTokens: 28,
+      },
+      {
+        content: "The remainder of (1332! + 92) / 99 is 92, ending in .9292929292.",
+        inputTokens: 70,
+        outputTokens: 16,
+      },
+    ]);
+
+    const api = await startApiServer({
+      config,
+      port: 0,
+      harnessOptions: { customModel: fakeModel },
+    });
+    apiServers.push(api);
+
+    const sseRes = await fetch(`${api.url}/api/runs`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+      },
+      body: JSON.stringify({
+        prompt: "What is (1332! + 92) / 99?",
+        stream: true,
+      }),
+    });
+
+    expect(sseRes.status).toBe(200);
+    const sseBody = await sseRes.text();
+    expect(sseBody).toContain("event: sandbox.completed");
+    expect(sseBody).toContain('"subcalls":0');
+    expect(sseBody).toContain("Remainder: 92");
+    expect(sseBody).toContain(".9292929292");
+    expect(sseBody).toContain("event: final");
+  });
 });

@@ -165,7 +165,7 @@ export function createAgentNode(deps: GraphDependencies) {
                       code: {
                         type: "string",
                         description:
-                          "JavaScript async arrow function (`async () => { ... }`) calling codemode.* capabilities.",
+                          "Plain JavaScript async arrow function (`async () => { ... }`) using calc.* helpers and/or codemode.* capabilities.",
                       },
                     },
                     required: ["code"],

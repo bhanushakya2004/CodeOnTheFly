@@ -4,6 +4,7 @@ import {
   type JsonSchemaToolDescriptors,
   truncateResult,
 } from "@cloudflare/codemode";
+import { CALC_PRELUDE, CALC_TYPES_DECLARATION } from "./math-prelude.js";
 
 export interface Env {
   LOADER: WorkerLoader;
@@ -12,6 +13,7 @@ export interface Env {
   GATEWAY_TOOLS_URL?: string;
   GATEWAY_WORKER_TOKEN?: string;
   CODEMODE_WORKER_TOKEN?: string;
+  SANDBOX_TIMEOUT_MS?: string;
 }
 
 interface GatewayToolDescriptor {
@@ -29,8 +31,66 @@ interface JsonRpcRequest {
 }
 
 const MAX_SANDBOX_SUBCALLS = 20;
-const MAX_EXECUTION_TIMEOUT_MS = 30_000;
+const DEFAULT_EXECUTION_TIMEOUT_MS = 15_000;
 const MAX_RESPONSE_CHARS = 24_000;
+
+function resolveTimeoutMs(env: Env): number {
+  if (!env.SANDBOX_TIMEOUT_MS) return DEFAULT_EXECUTION_TIMEOUT_MS;
+  const parsed = Number.parseInt(env.SANDBOX_TIMEOUT_MS, 10);
+  if (!Number.isFinite(parsed) || parsed < 1_000 || parsed > 60_000) {
+    return DEFAULT_EXECUTION_TIMEOUT_MS;
+  }
+  return parsed;
+}
+
+/**
+ * Normalizes non-JSON sandbox values (BigInt, Infinity/NaN, Date, Map, Set, circular refs)
+ * into clean JSON-safe primitives before truncation and serialization.
+ */
+function normalizeSandboxResult(
+  value: unknown,
+  seen: WeakSet<object> = new WeakSet(),
+): unknown {
+  if (value === null || value === undefined) return value;
+  if (typeof value === "bigint") return value.toString();
+  if (typeof value === "number") return Number.isFinite(value) ? value : String(value);
+  if (typeof value === "boolean" || typeof value === "string") return value;
+  if (typeof value === "symbol") return value.toString();
+  if (typeof value === "function") return "[Function]";
+
+  if (typeof value === "object") {
+    if (seen.has(value)) return "[Circular]";
+    if (value instanceof Date) return value.toISOString();
+
+    seen.add(value);
+    try {
+      if (Array.isArray(value)) {
+        return value.map((item) => normalizeSandboxResult(item, seen));
+      }
+      if (value instanceof Set) {
+        return Array.from(value, (item) => normalizeSandboxResult(item, seen));
+      }
+      if (value instanceof Map) {
+        const out: Record<string, unknown> = {};
+        for (const [k, v] of value.entries()) {
+          out[String(k)] = normalizeSandboxResult(v, seen);
+        }
+        return out;
+      }
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value)) {
+        if (v !== undefined) {
+          out[k] = normalizeSandboxResult(v, seen);
+        }
+      }
+      return out;
+    } finally {
+      seen.delete(value);
+    }
+  }
+
+  return "[Unsupported]";
+}
 
 interface SubcallTraceEntry {
   readonly index: number;
@@ -118,17 +178,34 @@ async function fetchGatewayTools(
   gatewayToolsUrl: string,
   gatewayToken: string,
 ): Promise<GatewayToolDescriptor[]> {
-  const res = await fetch(gatewayToolsUrl, {
-    method: "GET",
-    headers: {
-      Authorization: `Bearer ${gatewayToken}`,
-    },
-  });
-  if (!res.ok) {
-    throw new Error(`Capability Gateway /tools returned HTTP ${res.status}`);
+  try {
+    const res = await fetch(gatewayToolsUrl, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${gatewayToken}`,
+      },
+    });
+    if (!res.ok) {
+      logWorkerEvent(
+        "codemode_worker.gateway_unavailable",
+        { status: res.status, gateway_tools_url: gatewayToolsUrl },
+        "error",
+      );
+      return [];
+    }
+    const payload = await res.json<{ tools?: GatewayToolDescriptor[] }>();
+    return payload.tools ?? [];
+  } catch (err) {
+    logWorkerEvent(
+      "codemode_worker.gateway_unavailable",
+      {
+        message: err instanceof Error ? err.message : String(err),
+        gateway_tools_url: gatewayToolsUrl,
+      },
+      "error",
+    );
+    return [];
   }
-  const payload = await res.json<{ tools?: GatewayToolDescriptor[] }>();
-  return payload.tools ?? [];
 }
 
 function unwrapMcpPayload(rpcResponse: {
@@ -231,18 +308,35 @@ export default {
           inputSchema: t.inputSchema,
         };
       }
-      const types = generateTypesFromJsonSchema(descriptors);
-      const description = [
-        "Execute an async JavaScript arrow function inside an isolated Cloudflare Dynamic Worker (V8 isolate with no network and no secrets).",
+      const codemodeTypes =
+        tools.length > 0 ? generateTypesFromJsonSchema(descriptors) : null;
+
+      const descriptionSections = [
+        "Execute an async JavaScript arrow function inside an isolated Cloudflare Dynamic Worker (V8 isolate with no network and no host secrets).",
         "",
-        "Available capabilities under `codemode.*`:",
-        types,
+        "Built-in deterministic math & financial toolkit (`calc.*`, synchronous, zero RPC):",
+        CALC_TYPES_DECLARATION,
+      ];
+
+      if (codemodeTypes) {
+        descriptionSections.push(
+          "",
+          "Authorized backend capabilities (`codemode.*`, async RPC):",
+          codemodeTypes,
+        );
+      }
+
+      descriptionSections.push(
         "",
         "Rules:",
-        "- Write plain JavaScript only (no TypeScript annotations) and do deterministic arithmetic inside the worker.",
-        "- Always return a compact JSON summary object (check `res.ok` before reading `res.data`).",
-        "- Example: async () => { const p = await codemode.calc_pricing_plans({ plan_id: 'pro' }); return p.data; }",
-      ].join("\n");
+        "- Write plain JavaScript only (no TypeScript annotations) and compute ALL math/financial/unit logic inside this worker instead of doing mental arithmetic.",
+        "- Define extracted input variables clearly at the top of the function so users can verify them.",
+        "- Use `calc.factorial` / `calc.bigDivDecimal` / `BigInt` for large integers (e.g. `1332!`), and `calc.round` / `calc.sum` / `calc.emi` / `calc.compound` for financial precision.",
+        "- Return a compact JSON summary object (if calling `codemode.*`, check `res.ok` before reading `res.data`).",
+        "- Pure math example: async () => { const f = calc.factorial(1332); return calc.bigDivDecimal(calc.bigAdd(f, 92), 99, 16); }",
+      );
+
+      const description = descriptionSections.join("\n");
 
       const codeTool = {
         name: "code",
@@ -422,7 +516,7 @@ export default {
       // Instantiate isolated Dynamic Worker with globalOutbound: null and zero secrets in env
       const executor = new DynamicWorkerExecutor({
         loader: env.LOADER,
-        timeout: MAX_EXECUTION_TIMEOUT_MS,
+        timeout: resolveTimeoutMs(env),
         globalOutbound: null,
       });
 
@@ -434,7 +528,10 @@ export default {
       });
 
       const startedAt = Date.now();
-      const execResult = await executor.execute(code, [{ name: "codemode", fns }]);
+      const execResult = await executor.execute(code, [
+        { name: "codemode", fns },
+        { name: "calc", fns: {}, prelude: CALC_PRELUDE },
+      ]);
       const durationMs = Date.now() - startedAt;
 
       const rawLogs = (execResult.logs ?? []).join("\n");
@@ -480,8 +577,9 @@ export default {
         });
       }
 
-      const rawJson = JSON.stringify(execResult.result) ?? "null";
-      const truncatedResult = truncateResult(execResult.result, {
+      const safeResult = normalizeSandboxResult(execResult.result);
+      const rawJson = JSON.stringify(safeResult) ?? "null";
+      const truncatedResult = truncateResult(safeResult, {
         maxChars: MAX_RESPONSE_CHARS,
       });
       const boundedJson = JSON.stringify(truncatedResult, null, 2) ?? "null";
